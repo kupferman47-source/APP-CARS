@@ -1,0 +1,6 @@
+{
+  "name": "RotaPrime Consignados",
+  "description": "Plataforma de consignação virtual de veículos particulares com vitrine, simulador de financiamento, captação de proprietários e painel do corretor.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

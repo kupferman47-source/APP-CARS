@@ -1,0 +1,109 @@
+export type BodyType = 'SUV' | 'Sedan' | 'Hatch' | 'Moto';
+
+export type CommissionType = 'percent' | 'fixed';
+
+export type NegotiationPreference = 'troca_moto_carro' | 'somente_venda';
+
+export type TradeInVehicleType = 'Moto ou Carro' | 'Somente Moto' | 'Somente Carro';
+
+export type VehicleStatus = 'pending' | 'published' | 'sold';
+
+export type LeadStage = 'novo' | 'simulacao' | 'aprovado' | 'visita' | 'fechado';
+
+export type ProspectStatus = 'abordado' | 'interessado' | 'autorizado' | 'recusado';
+
+export type ProspectSource = 'Marketplace' | 'OLX' | 'Instagram' | 'Indicação';
+
+export type AppSection = 'vitrine' | 'vender' | 'financiamento' | 'painel';
+
+export type BrokerTab = 'estoque' | 'anuncios' | 'captacao' | 'leads';
+
+export interface VehiclePhoto {
+  slotId: string;
+  label: string;
+  dataUrl: string;
+}
+
+export interface Vehicle {
+  id: string;
+  brand: string;
+  model: string;
+  version: string;
+  year: number;
+  mileage: number;
+  transmission: 'Automático' | 'CVT' | 'Manual';
+  fuel: 'Flex' | 'Gasolina' | 'Híbrido' | 'Diesel';
+  color: string;
+  bodyType: BodyType;
+  city: string;
+  highlights: string[];
+  imageUrl: string;
+  photos?: VehiclePhoto[];
+  ownerName: string;
+  ownerPhone: string;
+  fipePrice: number;
+  listingPrice: number;
+  commissionType: CommissionType;
+  commissionValue: number;
+  status: VehicleStatus;
+  hasInspection: boolean;
+  acceptsTradeIn: boolean;
+  negotiationPreference?: NegotiationPreference;
+  tradeInAcceptedTypes?: TradeInVehicleType;
+  tradeInMaxValue?: number;
+  createdAt: string;
+}
+
+export type IncomeProfile = 'CLT' | 'Autônomo / MEI' | 'Empresário' | 'Aposentado / Pensionista';
+
+export type CreditOperationType = 'Financiamento' | 'Refinanciamento';
+
+export type BuyerTradeInKind = 'Carro' | 'Moto';
+
+export interface BuyerLead {
+  id: string;
+  name: string;
+  cpf: string;
+  birthDate: string;
+  phone: string;
+  operationType: CreditOperationType;
+  vehicleId: string | null;
+  vehicleTitle: string;
+  vehiclePrice: number;
+  downPayment: number;
+  financedAmount: number;
+  months: number;
+  hasCnh: boolean;
+  incomeProfile: IncomeProfile;
+  hasTradeIn: boolean;
+  tradeInKind?: BuyerTradeInKind;
+  tradeInValue?: number;
+  approvedBank?: string;
+  approvedInstallment?: number;
+  stage: LeadStage;
+  notes: string;
+  createdAt: string;
+}
+
+export interface SellerProspect {
+  id: string;
+  ownerName: string;
+  phone: string;
+  vehicleInfo: string;
+  source: ProspectSource;
+  askingPrice: number;
+  status: ProspectStatus;
+  notes: string;
+  createdAt: string;
+}
+
+export interface BrokerProfile {
+  brandName: string;
+  tagline: string;
+  brokerName: string;
+  whatsappNumber: string;
+  city: string;
+  defaultCommissionType: CommissionType;
+  defaultCommissionValue: number;
+  partnerBanks: string;
+}

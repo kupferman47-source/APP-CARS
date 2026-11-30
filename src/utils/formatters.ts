@@ -1,0 +1,336 @@
+import type { BrokerProfile, BuyerLead, CommissionType, Vehicle } from '../types';
+
+export function formatBRL(value: number): string {
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+    maximumFractionDigits: 0,
+  }).format(Math.round(value));
+}
+
+export function formatMileage(km: number): string {
+  return `${new Intl.NumberFormat('pt-BR').format(Math.round(km))} km`;
+}
+
+export function calculateListingPrice(
+  vehicle: Pick<Vehicle, 'fipePrice' | 'listingPrice'>
+): number {
+  return Math.max(0, Math.round(vehicle.listingPrice));
+}
+
+export function calculateCommissionAmount(
+  salePrice: number,
+  commissionType: CommissionType,
+  commissionValue: number
+): number {
+  if (commissionType === 'percent') {
+    return Math.round((salePrice * commissionValue) / 100);
+  }
+  return Math.min(Math.round(commissionValue), Math.round(salePrice));
+}
+
+export function calculateOwnerNetPrice(
+  vehicle: Pick<Vehicle, 'fipePrice' | 'listingPrice' | 'commissionType' | 'commissionValue'>
+): number {
+  const listingPrice = calculateListingPrice(vehicle);
+  const commission = calculateCommissionAmount(
+    listingPrice,
+    vehicle.commissionType,
+    vehicle.commissionValue
+  );
+  return Math.max(0, listingPrice - commission);
+}
+
+export function formatNegotiationSummary(
+  vehicle: Pick<
+    Vehicle,
+    'acceptsTradeIn' | 'negotiationPreference' | 'tradeInAcceptedTypes' | 'tradeInMaxValue'
+  >
+): string {
+  if (vehicle.negotiationPreference === 'somente_venda' || !vehicle.acceptsTradeIn) {
+    return 'Somente venda · analisa propostas à vista';
+  }
+  const typeLabel =
+    vehicle.tradeInAcceptedTypes === 'Somente Moto'
+      ? 'moto'
+      : vehicle.tradeInAcceptedTypes === 'Somente Carro'
+        ? 'carro'
+        : 'moto ou carro';
+
+  if (vehicle.tradeInMaxValue && vehicle.tradeInMaxValue > 0) {
+    return `Pega ${typeLabel} até ${formatBRL(vehicle.tradeInMaxValue)} na troca`;
+  }
+  return `Pega ${typeLabel} na troca (volta sob avaliação)`;
+}
+
+export function formatCPFInput(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 11);
+  if (digits.length <= 3) return digits;
+  if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
+  if (digits.length <= 9) return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
+  return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
+}
+
+export function formatDateInput(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+}
+
+export function formatPhoneInput(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 11);
+  if (digits.length <= 2) return digits.length ? `(${digits}` : '';
+  if (digits.length <= 7) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+  return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
+}
+
+export function sanitizePhone(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (!digits) return '5566996809480';
+  return digits.startsWith('55') ? digits : `55${digits}`;
+}
+
+export function buildWhatsAppHref(phone: string, message: string): string {
+  const clean = sanitizePhone(phone);
+  return `https://wa.me/${clean}?text=${encodeURIComponent(message)}`;
+}
+
+function escapeVCardValue(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+}
+
+export function downloadVCard(params: {
+  fullName: string;
+  organization?: string;
+  phone: string;
+  note?: string;
+  fileName: string;
+}): void {
+  const cleanDigits = sanitizePhone(params.phone);
+  const internationalPhone = `+${cleanDigits}`;
+  const lines = [
+    'BEGIN:VCARD',
+    'VERSION:3.0',
+    `N:;${escapeVCardValue(params.fullName)};;;`,
+    `FN:${escapeVCardValue(params.fullName)}`,
+  ];
+
+  if (params.organization) {
+    lines.push(`ORG:${escapeVCardValue(params.organization)}`);
+  }
+  lines.push(`TEL;TYPE=CELL,VOICE:${internationalPhone}`);
+  if (params.note) {
+    lines.push(`NOTE:${escapeVCardValue(params.note)}`);
+  }
+  lines.push('END:VCARD');
+
+  const vcardContent = `${lines.join('\r\n')}\r\n`;
+  const blob = new Blob([vcardContent], { type: 'text/vcard;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = params.fileName.endsWith('.vcf') ? params.fileName : `${params.fileName}.vcf`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function downloadBrokerVCard(profile: BrokerProfile): void {
+  const safeName = profile.brandName
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+
+  downloadVCard({
+    fullName: profile.brandName,
+    organization: profile.brandName,
+    phone: profile.whatsappNumber,
+    note: `${profile.tagline} — ${profile.city}`,
+    fileName: `${safeName || 'contato'}.vcf`,
+  });
+}
+
+export function downloadLeadVCard(lead: BuyerLead): void {
+  const safeName = lead.name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+
+  downloadVCard({
+    fullName: `${lead.name} (Cliente Veículo)`,
+    phone: lead.phone,
+    note: `${lead.operationType} · ${lead.vehicleTitle} · Entrada: ${formatBRL(lead.downPayment)} · CPF: ${lead.cpf}`,
+    fileName: `lead-${safeName || 'cliente'}.vcf`,
+  });
+}
+
+export type AdChannel = 'marketplace' | 'instagram' | 'whatsapp_grupo' | 'whatsapp_status';
+
+export interface AdGeneratorOptions {
+  channel: AdChannel;
+  includeFinancingHook: boolean;
+  includeCardDownPayment: boolean;
+  includeZeroDownOption: boolean;
+}
+
+export function generateVehicleAdCopy(
+  vehicle: Vehicle,
+  profile: BrokerProfile,
+  options: AdGeneratorOptions
+): { title: string; body: string } {
+  const listingPrice = calculateListingPrice(vehicle);
+
+  const fullTitle = `${vehicle.brand} ${vehicle.model} ${vehicle.version} ${vehicle.year} ${vehicle.transmission}`;
+  const highlightsList = vehicle.highlights.map((item) => `- ${item}`).join('\n');
+  const inspectionLine = vehicle.hasInspection
+    ? 'Laudo cautelar 100% aprovado'
+    : 'Veículo vistoriado';
+  const negotiationSummary = formatNegotiationSummary(vehicle);
+  const tradeLine = vehicle.acceptsTradeIn
+    ? `${negotiationSummary} (em trocas, avaliamos valor diferenciado ou volta adequada)`
+    : `${negotiationSummary} ou financiamento bancário`;
+
+  const financingExtras: string[] = [];
+  if (options.includeZeroDownOption) {
+    financingExtras.push('Possibilidade de financiamento sem entrada (conforme análise de CPF)');
+  }
+  if (options.includeCardDownPayment) {
+    financingExtras.push('Entrada facilitada no cartão de crédito em até 18x');
+  }
+
+  const financingBlock = options.includeFinancingHook
+    ? `Facilidade no financiamento (${profile.partnerBanks}):
+- Financiamento bancário em até 60x com simulação feita diretamente no seu CPF${financingExtras.length > 0 ? `\n- ${financingExtras.join('\n- ')}` : ''}
+- Envie nome completo, CPF, data de nascimento e telefone no WhatsApp para simularmos na hora.`
+    : `Aceitamos pagamento à vista ou financiamento bancário sob consulta.`;
+
+  if (options.channel === 'marketplace') {
+    return {
+      title: fullTitle,
+      body: `${fullTitle}
+
+Valor à vista / financiado: ${formatBRL(listingPrice)}
+(Para eventuais trocas, consulte valor de negociação ou diferença de volta adequada)
+
+Dados principais:
+- Ano: ${vehicle.year}
+- Quilometragem: ${formatMileage(vehicle.mileage)}
+- Câmbio: ${vehicle.transmission}
+- Combustível: ${vehicle.fuel}
+- Cor: ${vehicle.color}
+- Cidade: ${vehicle.city}
+
+Diferenciais do veículo:
+${highlightsList}
+- ${inspectionLine}
+- ${tradeLine}
+
+${financingBlock}
+
+Veículo particular selecionado e intermediado pela ${profile.brandName}.
+Chame no WhatsApp para vídeo completo, agendar visita ou fazer sua simulação real:
+WhatsApp: ${profile.whatsappNumber}`,
+    };
+  }
+
+  if (options.channel === 'instagram') {
+    return {
+      title: `Legenda Instagram (Feed / Reels) — ${vehicle.brand} ${vehicle.model}`,
+      body: `Procurando um ${vehicle.brand} ${vehicle.model} ${vehicle.year} de particular com financiamento facilitado?
+
+${vehicle.brand} ${vehicle.model} ${vehicle.version} — ${vehicle.year}
+${formatMileage(vehicle.mileage)} | ${vehicle.transmission} | ${vehicle.fuel}
+
+Destaques deste veículo:
+${highlightsList}
+- ${inspectionLine}
+- ${tradeLine}
+
+Valor à vista / financiado: ${formatBRL(listingPrice)}
+${options.includeFinancingHook ? `Simulamos seu financiamento em até 60x pelos bancos ${profile.partnerBanks} direto no seu CPF.${options.includeCardDownPayment ? ' Parcelamos a entrada no cartão.' : ''}` : 'Consulte condições à vista ou financiadas.'}
+
+Comente "QUERO" ou chame no WhatsApp (${profile.whatsappNumber}) para receber o vídeo completo e fazer sua simulação real.
+
+#${vehicle.brand.toLowerCase().replace(/\s+/g, '')} #${vehicle.model.toLowerCase().replace(/\s+/g, '')} #carrosseminovos #financiamentodeveiculos #${vehicle.city.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+    };
+  }
+
+  if (options.channel === 'whatsapp_grupo') {
+    return {
+      title: `Mensagem curta para Grupos — ${vehicle.brand} ${vehicle.model}`,
+      body: `*${vehicle.brand} ${vehicle.model} ${vehicle.version} — ${vehicle.year}*
+${formatMileage(vehicle.mileage)} · ${vehicle.transmission} · ${vehicle.fuel} · ${vehicle.city}
+
+Valor à vista/financiado: *${formatBRL(listingPrice)}*
+Negociação: ${negotiationSummary}${vehicle.acceptsTradeIn ? ' (em trocas, avaliamos valor ou volta adequada)' : ''}
+
+Destaques: ${vehicle.highlights.slice(0, 3).join(', ')}. ${inspectionLine}.
+${options.includeFinancingHook ? `Financiamento em até 60x (${profile.partnerBanks})${options.includeCardDownPayment ? ' · Entrada no cartão' : ''}.` : ''}
+
+Interessados, chamar no privado para vídeo e simulação:
+${profile.brandName}
+WhatsApp: ${profile.whatsappNumber}`,
+    };
+  }
+
+  return {
+    title: `Sequência de 3 telas para WhatsApp Status — ${vehicle.brand} ${vehicle.model}`,
+    body: `[TELA 1 — Foto 3/4 externa do veículo]
+Novidade particular disponível:
+${vehicle.brand} ${vehicle.model} ${vehicle.year} (${formatMileage(vehicle.mileage)})
+Valor à vista/financiado: ${formatBRL(listingPrice)}
+
+[TELA 2 — Vídeo curto 15s mostrando interior e painel]
+${vehicle.version} · ${vehicle.transmission} · ${vehicle.fuel}
+${vehicle.highlights.slice(0, 3).join(' · ')}
+${inspectionLine} · Trocas sob avaliação
+
+[TELA 3 — Chamada direta para simulação real]
+Precisa comprar e não tem onde financiar?
+Realizamos seu financiamento pelos bancos ${profile.partnerBanks}.
+Chame no WhatsApp ${profile.whatsappNumber} — ${profile.brandName}.`,
+  };
+}
+
+export function getOutreachScripts(profile: BrokerProfile) {
+  return [
+    {
+      id: 'script-marketplace',
+      title: '1. Primeira abordagem (Marketplace / OLX)',
+      context: 'Envie para donos particulares que anunciaram há mais de 5 dias.',
+      text: `Olá, tudo bem? Vi o anúncio do seu veículo e parece muito bem conservado.
+
+Aqui é da ${profile.brandName}. Trabalhamos com consignação de veículos particulares e temos clientes buscando exatamente esse perfil — mas a maioria precisa financiar pelo banco.
+
+Como pessoa física geralmente perde essas vendas por não conseguir financiar, anunciamos seu veículo no valor combinado com você, filtramos os curiosos e aprovamos o financiamento para o comprador. Você continua com o veículo na garagem, recebe à vista na conta no fechamento, e nossa comissão só existe se a venda acontecer.
+
+Podemos conversar 2 minutos para te explicar como funciona sem compromisso?`,
+    },
+    {
+      id: 'script-financiamento',
+      title: '2. Quebra de objeção (Por que vender com a gente em vez de loja?)',
+      context: 'Use quando o dono perguntar sobre comissão ou valor de venda.',
+      text: `Se você tentar vender para uma loja/garagem, normalmente pagam 15% a 20% abaixo da Tabela FIPE. Na nossa consignação, anunciamos no valor combinado com você (usando a FIPE como referência de mercado) e oferecemos financiamento bancário para o comprador.
+
+Assim seu veículo vende muito mais rápido, você coloca muito mais dinheiro no bolso — e só paga comissão quando fecharmos a venda.`,
+    },
+    {
+      id: 'script-autorizacao',
+      title: '3. Fechamento da autorização + coleta de fotos',
+      context: 'Use assim que o proprietário concordar em anunciar com você.',
+      text: `Perfeito! Para eu já colocar seu veículo na vitrine da ${profile.brandName}, no Instagram e iniciar o atendimento aos compradores com financiamento, preciso só de 3 coisas simples:
+
+1. Confirmação do valor pedido para o anúncio e da nossa comissão acordada;
+2. Fotos nítidas de dia seguindo os ângulos do nosso site + um vídeo curto de 20 segundos dando a volta no veículo;
+3. Um cadastro rápido na nossa página de venda para registrarmos os dados e a autorização de divulgação sem exclusividade.
+
+Assim que receber, já subo o anúncio hoje mesmo e só levo comprador realmente qualificado ou com crédito aprovado para ver o veículo.`,
+    },
+  ];
+}

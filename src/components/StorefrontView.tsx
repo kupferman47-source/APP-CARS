@@ -1,0 +1,330 @@
+import { useMemo, useState } from 'react';
+import { ArrowRight, Search, SlidersHorizontal } from 'lucide-react';
+import type { AppSection, BodyType, BrokerProfile, Vehicle } from '../types';
+import { HERO_IMAGE_PATH } from '../data/initialData';
+import {
+  calculateListingPrice,
+  formatBRL,
+  formatMileage,
+  formatNegotiationSummary,
+} from '../utils/formatters';
+import { VehicleImage } from './VehicleImage';
+
+interface StorefrontViewProps {
+  vehicles: Vehicle[];
+  profile: BrokerProfile;
+  onSelectVehicle: (vehicle: Vehicle) => void;
+  onNavigate: (section: AppSection) => void;
+}
+
+type BodyFilter = 'Todos' | BodyType;
+type SortOption = 'recentes' | 'menor-preco' | 'menor-km';
+
+const BODY_FILTERS: BodyFilter[] = ['Todos', 'SUV', 'Sedan', 'Hatch', 'Moto'];
+
+export function StorefrontView({
+  vehicles,
+  profile,
+  onSelectVehicle,
+  onNavigate,
+}: StorefrontViewProps) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [bodyFilter, setBodyFilter] = useState<BodyFilter>('Todos');
+  const [sortBy, setSortBy] = useState<SortOption>('recentes');
+
+  const publishedVehicles = useMemo(
+    () => vehicles.filter((v) => v.status === 'published'),
+    [vehicles]
+  );
+
+  const filteredVehicles = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = publishedVehicles.filter((v) => {
+      const matchesBody = bodyFilter === 'Todos' || v.bodyType === bodyFilter;
+      const searchable = `${v.brand} ${v.model} ${v.version} ${v.year} ${v.city}`.toLowerCase();
+      const matchesSearch = !q || searchable.includes(q);
+      return matchesBody && matchesSearch;
+    });
+
+    if (sortBy === 'menor-preco') {
+      return [...list].sort((a, b) => calculateListingPrice(a) - calculateListingPrice(b));
+    }
+    if (sortBy === 'menor-km') {
+      return [...list].sort((a, b) => a.mileage - b.mileage);
+    }
+    return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [publishedVehicles, searchQuery, bodyFilter, sortBy]);
+
+  return (
+    <div className="space-y-10 lg:space-y-16 pb-12 lg:pb-20">
+      {/* Section 1: Storefront Hero (2-column balanced split + full-width 4-column proof strip) */}
+      <section className="bg-white border-b border-slate-200">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-8 lg:pt-14 lg:pb-16">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-12 items-stretch">
+            <div className="lg:col-span-5 flex flex-col justify-center space-y-4 sm:space-y-6">
+              <p className="text-xs font-medium text-blue-700">
+                {profile.city} · {profile.tagline}
+              </p>
+
+              <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-slate-950 leading-[1.1] [text-wrap:balance]">
+                Precisa comprar um veículo e não tem onde financiar?
+              </h1>
+
+              <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-xl">
+                Fale conosco, realizamos o seu financiamento para a aquisição do seu novo veículo. Atendemos com vendas, compras, consignação de carros particulares e refinanciamento pelos principais bancos.
+              </p>
+
+              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('financiamento')}
+                  className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  Simular financiamento
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('vender')}
+                  className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center px-5 py-3 text-sm font-semibold text-blue-800 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  Vender meu carro ou moto
+                </button>
+                <a
+                  href="#estoque-vitrine"
+                  className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center px-4 py-2.5 text-sm font-semibold text-slate-700 hover:text-slate-950 transition-colors whitespace-nowrap"
+                >
+                  Ver veículos disponíveis ↓
+                </a>
+              </div>
+            </div>
+
+            <div className="lg:col-span-7">
+              <div className="w-full h-52 sm:h-80 lg:h-full lg:min-h-[400px] rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+                <VehicleImage
+                  src={HERO_IMAGE_PATH}
+                  alt="SUV seminovo selecionado em vitrine particular com financiamento"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Full-width 4-column quantitative proof strip */}
+          <div className="mt-8 lg:mt-10 pt-6 lg:pt-8 border-t border-slate-200 grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+            <div>
+              <p className="font-mono tabular-nums text-2xl font-bold text-slate-950">
+                {publishedVehicles.length} veículos
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                Carros e motos direto de particulares
+              </p>
+            </div>
+            <div>
+              <p className="font-mono tabular-nums text-2xl font-bold text-slate-950">
+                Até 60x
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                Financiamento nos principais bancos
+              </p>
+            </div>
+            <div>
+              <p className="font-mono tabular-nums text-2xl font-bold text-slate-950">
+                100% Direto
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                Negociação transparente com proprietários
+              </p>
+            </div>
+            <div>
+              <p className="font-mono tabular-nums text-2xl font-bold text-slate-950">
+                Até 2h
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                Retorno médio na análise de crédito
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 2: Featured Collection & Filters */}
+      <section id="estoque-vitrine" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+          <div>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-950 tracking-tight">
+              Estoque selecionado
+            </h2>
+            <p className="text-sm text-slate-600 mt-1">
+              Carros e motos particulares disponíveis para compra à vista, financiada ou troca sob avaliação.
+            </p>
+          </div>
+
+          {/* Filter & Search Toolbar */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar modelo, marca ou ano..."
+                aria-label="Buscar veículo"
+                className="w-full sm:w-64 pl-9 pr-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700 focus:border-blue-700"
+              />
+            </div>
+
+            <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto max-w-full">
+              {BODY_FILTERS.map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => setBodyFilter(type)}
+                  className={`flex-1 sm:flex-initial px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    bodyFilter === type
+                      ? 'bg-white text-slate-950 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-950'
+                  }`}
+                >
+                  {type}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative flex items-center shrink-0">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500 absolute left-3 pointer-events-none" />
+              <select
+                aria-label="Ordenar veículos"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortOption)}
+                className="w-full sm:w-auto pl-8 pr-7 py-2.5 sm:py-2 text-xs font-medium bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-700 cursor-pointer"
+              >
+                <option value="recentes">Mais recentes</option>
+                <option value="menor-preco">Menor preço</option>
+                <option value="menor-km">Menor km</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* 3-Column Vehicle Grid */}
+        {filteredVehicles.length === 0 ? (
+          <div className="bg-white border border-slate-200 rounded-xl p-12 text-center space-y-3">
+            <p className="text-base font-semibold text-slate-900">
+              Nenhum veículo encontrado com esse filtro
+            </p>
+            <p className="text-sm text-slate-600">
+              Limpe a busca ou cadastre um novo veículo pelo Painel do Corretor.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setBodyFilter('Todos');
+              }}
+              className="mt-2 inline-flex items-center px-4 py-2 text-sm font-semibold text-blue-700 hover:text-blue-800 cursor-pointer"
+            >
+              Limpar filtros
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {filteredVehicles.map((vehicle) => {
+              const listingPrice = calculateListingPrice(vehicle);
+
+              return (
+                <article
+                  key={vehicle.id}
+                  onClick={() => onSelectVehicle(vehicle)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onSelectVehicle(vehicle);
+                    }
+                  }}
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`Ver detalhes de ${vehicle.brand} ${vehicle.model} ${vehicle.year}`}
+                  className="group bg-white border border-slate-200 rounded-xl overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:border-slate-300 cursor-pointer flex flex-col focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700"
+                >
+                  {/* 4:3 Image Dominant Area */}
+                  <div className="aspect-4/3 bg-slate-100 overflow-hidden">
+                    <VehicleImage
+                      src={vehicle.imageUrl}
+                      alt={`${vehicle.brand} ${vehicle.model} ${vehicle.year}`}
+                      title={`${vehicle.brand} ${vehicle.model}`}
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                    />
+                  </div>
+
+                  {/* Clean Card Body — Identical field order, zero pill badges */}
+                  <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-medium text-slate-500">
+                        {vehicle.brand} · {vehicle.bodyType} · {vehicle.city}
+                      </p>
+                      <h3 className="font-display text-lg font-bold text-slate-950 leading-snug">
+                        {vehicle.model} {vehicle.version}
+                      </h3>
+                      <p className="text-xs text-slate-500 font-mono tabular-nums">
+                        {vehicle.year} · {formatMileage(vehicle.mileage)} · {vehicle.transmission} · {vehicle.fuel}
+                      </p>
+                    </div>
+
+                    <div className="pt-4 border-t border-slate-100 flex items-end justify-between gap-3">
+                      <div>
+                        <p className="font-mono tabular-nums text-xl font-bold text-slate-950">
+                          {formatBRL(listingPrice)}
+                        </p>
+                        <p className="text-xs text-slate-600 mt-0.5">
+                          {listingPrice < vehicle.fipePrice
+                            ? `Abaixo da FIPE (${formatBRL(vehicle.fipePrice)}) · à vista/financiado`
+                            : listingPrice === vehicle.fipePrice
+                              ? 'Preço Tabela FIPE · à vista ou financiado'
+                              : 'Valor à vista ou financiado'}
+                        </p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          {formatNegotiationSummary(vehicle)}
+                        </p>
+                      </div>
+                      <span className="text-xs font-semibold text-blue-700 group-hover:text-blue-800 whitespace-nowrap shrink-0">
+                        Consultar crédito →
+                      </span>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Section 3: Private Owner Consignment Bridge */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="bg-slate-950 text-white rounded-xl p-8 sm:p-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-8 space-y-3">
+            <p className="text-xs font-medium text-slate-300 tracking-wide">
+              Para proprietários particulares
+            </p>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight [text-wrap:balance]">
+              Quer vender seu carro ou moto pelo preço justo sem perder venda por falta de financiamento?
+            </h2>
+            <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-2xl">
+              Na consignação virtual da {profile.brandName}, o veículo continua na sua garagem enquanto anunciamos nos principais canais, filtramos curiosos e aprovamos financiamento bancário para o comprador. Você só paga comissão quando a venda é concluída.
+            </p>
+          </div>
+          <div className="lg:col-span-4 flex lg:justify-end">
+            <button
+              type="button"
+              onClick={() => onNavigate('vender')}
+              className="inline-flex items-center justify-center gap-2 px-6 py-3.5 text-sm font-semibold text-slate-950 bg-white hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            >
+              Cadastrar meu veículo
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
