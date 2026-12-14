@@ -131,61 +131,124 @@ export function getPhotoAnglesForBodyType(bodyType: BodyType): PhotoAngleSlot[] 
   return bodyType === 'Moto' ? MOTO_PHOTO_ANGLES : CAR_PHOTO_ANGLES;
 }
 
+function isHeicLikeFile(blob: Blob, fileName = ''): boolean {
+  const type = (blob.type || '').toLowerCase();
+  const lowerName = fileName.toLowerCase();
+  return (
+    type.includes('heic') ||
+    type.includes('heif') ||
+    lowerName.endsWith('.heic') ||
+    lowerName.endsWith('.heif')
+  );
+}
+
+async function decodeBlobWithImageElement(blob: Blob): Promise<HTMLImageElement> {
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    return await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Falha ao decodificar imagem no navegador.'));
+      img.src = objectUrl;
+    });
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+async function convertHeicBlobToJpegBlob(blob: Blob): Promise<Blob> {
+  const mod = await import('heic2any');
+  const heic2anyFn = mod.default;
+  const converted = await heic2anyFn({
+    blob,
+    toType: 'image/jpeg',
+    quality: 0.9,
+  });
+  return Array.isArray(converted) ? converted[0] : converted;
+}
+
+export async function compressImageBlob(
+  blob: Blob,
+  maxDimension = 1440,
+  quality = 0.86,
+  fileName = ''
+): Promise<string> {
+  if (!blob || blob.size === 0) {
+    throw new Error('Arquivo de imagem vazio.');
+  }
+
+  let workingBlob = blob;
+  let img: HTMLImageElement;
+
+  if (isHeicLikeFile(workingBlob, fileName)) {
+    try {
+      workingBlob = await convertHeicBlobToJpegBlob(workingBlob);
+      img = await decodeBlobWithImageElement(workingBlob);
+    } catch {
+      // Fallback: Safari can decode HEIC natively even if heic2any throws
+      img = await decodeBlobWithImageElement(blob);
+    }
+  } else {
+    try {
+      img = await decodeBlobWithImageElement(workingBlob);
+    } catch {
+      // Some macOS/iOS uploads strip the .heic extension/MIME; try HEIC conversion fallback
+      try {
+        workingBlob = await convertHeicBlobToJpegBlob(blob);
+        img = await decodeBlobWithImageElement(workingBlob);
+      } catch {
+        throw new Error(
+          'Não foi possível ler esta imagem. Use JPG, PNG, WEBP ou foto HEIC do iPhone.'
+        );
+      }
+    }
+  }
+
+  let width = img.naturalWidth || img.width;
+  let height = img.naturalHeight || img.height;
+  if (!width || !height) {
+    throw new Error('Dimensões inválidas na imagem selecionada.');
+  }
+
+  if (width > maxDimension || height > maxDimension) {
+    if (width >= height) {
+      height = Math.max(1, Math.round((height * maxDimension) / width));
+      width = maxDimension;
+    } else {
+      width = Math.max(1, Math.round((width * maxDimension) / height));
+      height = maxDimension;
+    }
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Navegador sem suporte gráfico para otimizar a imagem.');
+  }
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, width, height);
+
+  const compressed = canvas.toDataURL('image/jpeg', quality);
+  if (!compressed || !compressed.startsWith('data:image/jpeg;base64,') || compressed.length < 64) {
+    throw new Error('Falha ao converter a imagem para JPEG.');
+  }
+
+  return compressed;
+}
+
 /**
- * Compresses an uploaded smartphone photo into a lightweight JPEG data URL
- * (~70-110 KB) so up to 10 photos per vehicle load fast and use minimal storage.
+ * Compresses an uploaded smartphone photo into a high-clarity JPEG data URL
+ * (supporting JPG, PNG, WEBP, and automatic iPhone/Mac HEIC/HEIF conversion).
  */
 export async function compressImageFile(
   file: File,
-  maxDimension = 1080,
-  quality = 0.76
+  maxDimension = 1440,
+  quality = 0.86
 ): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Falha ao ler a imagem'));
-    reader.onload = () => {
-      const rawDataUrl = reader.result;
-      if (typeof rawDataUrl !== 'string') {
-        reject(new Error('Formato de imagem inválido'));
-        return;
-      }
-
-      const img = new Image();
-      img.onerror = () => resolve(rawDataUrl);
-      img.onload = () => {
-        try {
-          let width = img.naturalWidth || img.width;
-          let height = img.naturalHeight || img.height;
-
-          if (width > maxDimension || height > maxDimension) {
-            if (width >= height) {
-              height = Math.round((height * maxDimension) / width);
-              width = maxDimension;
-            } else {
-              width = Math.round((width * maxDimension) / height);
-              height = maxDimension;
-            }
-          }
-
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            resolve(rawDataUrl);
-            return;
-          }
-          ctx.drawImage(img, 0, 0, width, height);
-          const compressed = canvas.toDataURL('image/jpeg', quality);
-          resolve(compressed);
-        } catch {
-          resolve(rawDataUrl);
-        }
-      };
-      img.src = rawDataUrl;
-    };
-    reader.readAsDataURL(file);
-  });
+  return compressImageBlob(file, maxDimension, quality, file.name);
 }
 
 export function downloadVehiclePhoto(photo: VehiclePhoto, vehicleSlug: string, index: number): void {

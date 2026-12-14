@@ -1,4 +1,4 @@
-export type BodyType = 'SUV' | 'Sedan' | 'Hatch' | 'Moto';
+export type BodyType = 'SUV' | 'Sedan' | 'Hatch' | 'Picape' | 'Caminhão' | 'Moto';
 
 export type CommissionType = 'percent' | 'fixed';
 
@@ -22,6 +22,8 @@ export interface VehiclePhoto {
   slotId: string;
   label: string;
   dataUrl: string;
+  /** Original unmasked photo with license plate visible — broker panel only */
+  originalDataUrl?: string;
 }
 
 export interface Vehicle {
@@ -36,6 +38,8 @@ export interface Vehicle {
   color: string;
   bodyType: BodyType;
   city: string;
+  /** Private license plate — visible only inside the PIN-protected Broker Panel */
+  licensePlate?: string;
   highlights: string[];
   imageUrl: string;
   photos?: VehiclePhoto[];
@@ -106,4 +110,6 @@ export interface BrokerProfile {
   defaultCommissionType: CommissionType;
   defaultCommissionValue: number;
   partnerBanks: string;
+  /** 4-digit PIN that locks the private Broker Panel (plates, CPFs, commissions) */
+  panelPin?: string;
 }

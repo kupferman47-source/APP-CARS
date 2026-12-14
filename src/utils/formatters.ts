@@ -8,7 +8,13 @@ export function formatBRL(value: number): string {
   }).format(Math.round(value));
 }
 
+export function formatListingPrice(value: number): string {
+  if (!value || value <= 0) return 'Sob consulta';
+  return formatBRL(value);
+}
+
 export function formatMileage(km: number): string {
+  if (!km || km <= 0) return 'Km sob consulta';
   return `${new Intl.NumberFormat('pt-BR').format(Math.round(km))} km`;
 }
 
@@ -94,6 +100,35 @@ export function sanitizePhone(phone: string): string {
 export function buildWhatsAppHref(phone: string, message: string): string {
   const clean = sanitizePhone(phone);
   return `https://wa.me/${clean}?text=${encodeURIComponent(message)}`;
+}
+
+export function buildWhatsAppShareHref(message: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(message)}`;
+}
+
+export function buildVehicleShareUrl(vehicleId: string): string {
+  if (typeof window === 'undefined') return `?veiculo=${encodeURIComponent(vehicleId)}`;
+  const url = new URL(window.location.href);
+  url.searchParams.set('veiculo', vehicleId);
+  return url.toString();
+}
+
+export function buildVehicleShareMessage(
+  vehicle: Vehicle,
+  profile: BrokerProfile
+): string {
+  const listingPrice = calculateListingPrice(vehicle);
+  const priceLabel =
+    listingPrice > 0 ? formatBRL(listingPrice) : 'Sob consulta (analisamos propostas à vista)';
+  const shareUrl = buildVehicleShareUrl(vehicle.id);
+  return `Olha esse veículo na ${profile.brandName}:
+
+*${vehicle.brand} ${vehicle.model} ${vehicle.version} — ${vehicle.year}*
+${formatMileage(vehicle.mileage)} · ${vehicle.transmission} · ${vehicle.fuel}
+Valor: *${priceLabel}*
+
+Veja as fotos e simule o financiamento:
+${shareUrl}`;
 }
 
 function escapeVCardValue(value: string): string {
@@ -185,12 +220,12 @@ export function generateVehicleAdCopy(
   options: AdGeneratorOptions
 ): { title: string; body: string } {
   const listingPrice = calculateListingPrice(vehicle);
+  const priceText =
+    listingPrice > 0 ? formatBRL(listingPrice) : 'Sob consulta (analisamos propostas à vista)';
 
   const fullTitle = `${vehicle.brand} ${vehicle.model} ${vehicle.version} ${vehicle.year} ${vehicle.transmission}`;
   const highlightsList = vehicle.highlights.map((item) => `- ${item}`).join('\n');
-  const inspectionLine = vehicle.hasInspection
-    ? 'Laudo cautelar 100% aprovado'
-    : 'Veículo vistoriado';
+  const inspectionLine = vehicle.hasInspection ? 'Laudo cautelar aprovado' : '';
   const negotiationSummary = formatNegotiationSummary(vehicle);
   const tradeLine = vehicle.acceptsTradeIn
     ? `${negotiationSummary} (em trocas, avaliamos valor diferenciado ou volta adequada)`
@@ -215,7 +250,7 @@ export function generateVehicleAdCopy(
       title: fullTitle,
       body: `${fullTitle}
 
-Valor à vista / financiado: ${formatBRL(listingPrice)}
+Valor à vista / financiado: ${priceText}
 (Para eventuais trocas, consulte valor de negociação ou diferença de volta adequada)
 
 Dados principais:
@@ -227,8 +262,7 @@ Dados principais:
 - Cidade: ${vehicle.city}
 
 Diferenciais do veículo:
-${highlightsList}
-- ${inspectionLine}
+${highlightsList}${inspectionLine ? `\n- ${inspectionLine}` : ''}
 - ${tradeLine}
 
 ${financingBlock}
@@ -248,11 +282,10 @@ ${vehicle.brand} ${vehicle.model} ${vehicle.version} — ${vehicle.year}
 ${formatMileage(vehicle.mileage)} | ${vehicle.transmission} | ${vehicle.fuel}
 
 Destaques deste veículo:
-${highlightsList}
-- ${inspectionLine}
+${highlightsList}${inspectionLine ? `\n- ${inspectionLine}` : ''}
 - ${tradeLine}
 
-Valor à vista / financiado: ${formatBRL(listingPrice)}
+Valor à vista / financiado: ${priceText}
 ${options.includeFinancingHook ? `Simulamos seu financiamento em até 60x pelos bancos ${profile.partnerBanks} direto no seu CPF.${options.includeCardDownPayment ? ' Parcelamos a entrada no cartão.' : ''}` : 'Consulte condições à vista ou financiadas.'}
 
 Comente "QUERO" ou chame no WhatsApp (${profile.whatsappNumber}) para receber o vídeo completo e fazer sua simulação real.
@@ -267,10 +300,10 @@ Comente "QUERO" ou chame no WhatsApp (${profile.whatsappNumber}) para receber o 
       body: `*${vehicle.brand} ${vehicle.model} ${vehicle.version} — ${vehicle.year}*
 ${formatMileage(vehicle.mileage)} · ${vehicle.transmission} · ${vehicle.fuel} · ${vehicle.city}
 
-Valor à vista/financiado: *${formatBRL(listingPrice)}*
+Valor à vista/financiado: *${priceText}*
 Negociação: ${negotiationSummary}${vehicle.acceptsTradeIn ? ' (em trocas, avaliamos valor ou volta adequada)' : ''}
 
-Destaques: ${vehicle.highlights.slice(0, 3).join(', ')}. ${inspectionLine}.
+Destaques: ${vehicle.highlights.slice(0, 3).join(', ')}.${inspectionLine ? ` ${inspectionLine}.` : ''}
 ${options.includeFinancingHook ? `Financiamento em até 60x (${profile.partnerBanks})${options.includeCardDownPayment ? ' · Entrada no cartão' : ''}.` : ''}
 
 Interessados, chamar no privado para vídeo e simulação:
@@ -284,12 +317,12 @@ WhatsApp: ${profile.whatsappNumber}`,
     body: `[TELA 1 — Foto 3/4 externa do veículo]
 Novidade particular disponível:
 ${vehicle.brand} ${vehicle.model} ${vehicle.year} (${formatMileage(vehicle.mileage)})
-Valor à vista/financiado: ${formatBRL(listingPrice)}
+Valor à vista/financiado: ${priceText}
 
 [TELA 2 — Vídeo curto 15s mostrando interior e painel]
 ${vehicle.version} · ${vehicle.transmission} · ${vehicle.fuel}
 ${vehicle.highlights.slice(0, 3).join(' · ')}
-${inspectionLine} · Trocas sob avaliação
+${inspectionLine ? `${inspectionLine} · ` : ''}Trocas sob avaliação
 
 [TELA 3 — Chamada direta para simulação real]
 Precisa comprar e não tem onde financiar?

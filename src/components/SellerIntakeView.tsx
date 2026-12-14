@@ -16,7 +16,12 @@ import {
   formatNegotiationSummary,
   formatPhoneInput,
 } from '../utils/formatters';
-import { buildVehiclePhotosArray, PhotoAngleUploader } from './PhotoAngleUploader';
+import { sanitizePublicDescription } from '../utils/photoPrivacy';
+import {
+  buildVehiclePhotosArray,
+  PhotoAngleUploader,
+  type UploadedSlotPhoto,
+} from './PhotoAngleUploader';
 
 interface SellerIntakeViewProps {
   profile: BrokerProfile;
@@ -51,14 +56,14 @@ export function SellerIntakeView({
   const [ownerName, setOwnerName] = useState('');
   const [ownerPhone, setOwnerPhone] = useState('');
   const [notes, setNotes] = useState('');
-  const [hasInspection, setHasInspection] = useState(true);
+  const [hasInspection, setHasInspection] = useState(false);
   const [negotiationPreference, setNegotiationPreference] =
     useState<NegotiationPreference>('troca_moto_carro');
   const [tradeInAcceptedTypes, setTradeInAcceptedTypes] =
     useState<TradeInVehicleType>('Moto ou Carro');
   const [tradeInMaxValue, setTradeInMaxValue] = useState('30000');
   const [agreedTerms, setAgreedTerms] = useState(true);
-  const [photosBySlot, setPhotosBySlot] = useState<Record<string, string>>({});
+  const [photosBySlot, setPhotosBySlot] = useState<Record<string, UploadedSlotPhoto>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submittedTitle, setSubmittedTitle] = useState<string | null>(null);
   const [submittedWhatsappText, setSubmittedWhatsappText] = useState('');
@@ -132,7 +137,8 @@ export function SellerIntakeView({
 
     const finalListingPrice = parsedListingPrice;
 
-    const parsedHighlights = notes
+    const { cleanedText } = sanitizePublicDescription(notes);
+    const parsedHighlights = cleanedText
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean);
@@ -142,7 +148,7 @@ export function SellerIntakeView({
         ? parsedHighlights
         : [
             'Veículo particular cadastrado diretamente pelo proprietário',
-            hasInspection ? 'Laudo cautelar informado pelo proprietário' : 'Disponível para vistoria cautelar',
+            ...(hasInspection ? ['Laudo cautelar informado pelo proprietário'] : []),
             'Elegível para financiamento bancário em até 60x',
           ];
 
@@ -200,6 +206,7 @@ export function SellerIntakeView({
     setMileage('');
     setColor('');
     setNotes('');
+    setHasInspection(false);
     setPhotosBySlot({});
     setListingEditedManually(false);
     setAgreedTerms(true);
@@ -527,6 +534,8 @@ export function SellerIntakeView({
                       <option value="SUV">SUV</option>
                       <option value="Sedan">Sedan</option>
                       <option value="Hatch">Hatch</option>
+                      <option value="Picape">Picape</option>
+                      <option value="Caminhão">Caminhão</option>
                     </select>
                   </div>
                 )}
@@ -679,6 +688,7 @@ export function SellerIntakeView({
                 </p>
                 <PhotoAngleUploader
                   bodyType={bodyType}
+                  brokerWhatsapp={profile.whatsappNumber}
                   photosBySlot={photosBySlot}
                   onChange={setPhotosBySlot}
                 />
@@ -696,6 +706,9 @@ export function SellerIntakeView({
                   placeholder="Ex.: Único dono, IPVA pago, pneus novos, revisões em dia..."
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
                 />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Para segurança da negociação, telefones, WhatsApp, @perfis e placas nas fotos ou no texto são ocultados automaticamente na vitrine.
+                </p>
               </div>
 
               {/* STEP 4: Trade-in preference & Contact */}
@@ -835,7 +848,7 @@ export function SellerIntakeView({
                     onChange={(e) => setHasInspection(e.target.checked)}
                     className="mt-0.5 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
                   />
-                  <span>Veículo nunca foi de leilão e não tem batida grave (sinistro)</span>
+                  <span>Tenho laudo cautelar aprovado (opcional — marque somente se já possuir)</span>
                 </label>
                 <label className="flex items-start gap-2.5 cursor-pointer">
                   <input

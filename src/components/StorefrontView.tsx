@@ -1,10 +1,14 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Search, SlidersHorizontal } from 'lucide-react';
+import { ArrowRight, Check, Link2, Search, Share2, SlidersHorizontal } from 'lucide-react';
 import type { AppSection, BodyType, BrokerProfile, Vehicle } from '../types';
 import { HERO_IMAGE_PATH } from '../data/initialData';
 import {
+  buildVehicleShareMessage,
+  buildVehicleShareUrl,
+  buildWhatsAppShareHref,
   calculateListingPrice,
   formatBRL,
+  formatListingPrice,
   formatMileage,
   formatNegotiationSummary,
 } from '../utils/formatters';
@@ -17,10 +21,10 @@ interface StorefrontViewProps {
   onNavigate: (section: AppSection) => void;
 }
 
-type BodyFilter = 'Todos' | BodyType;
+type BodyFilter = 'Todos' | 'Carros' | 'Motos' | BodyType;
 type SortOption = 'recentes' | 'menor-preco' | 'menor-km';
 
-const BODY_FILTERS: BodyFilter[] = ['Todos', 'SUV', 'Sedan', 'Hatch', 'Moto'];
+const BODY_FILTERS: BodyFilter[] = ['Todos', 'Carros', 'Motos', 'SUV', 'Sedan', 'Hatch', 'Picape', 'Caminhão'];
 
 export function StorefrontView({
   vehicles,
@@ -31,6 +35,31 @@ export function StorefrontView({
   const [searchQuery, setSearchQuery] = useState('');
   const [bodyFilter, setBodyFilter] = useState<BodyFilter>('Todos');
   const [sortBy, setSortBy] = useState<SortOption>('recentes');
+  const [copiedVehicleId, setCopiedVehicleId] = useState<string | null>(null);
+
+  const handleCopyVehicleLink = async (vehicle: Vehicle) => {
+    const shareUrl = buildVehicleShareUrl(vehicle.id);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+      } else {
+        const input = document.createElement('textarea');
+        input.value = shareUrl;
+        input.style.position = 'fixed';
+        input.style.opacity = '0';
+        document.body.appendChild(input);
+        input.select();
+        document.execCommand('copy');
+        document.body.removeChild(input);
+      }
+      setCopiedVehicleId(vehicle.id);
+      setTimeout(() => {
+        setCopiedVehicleId((current) => (current === vehicle.id ? null : current));
+      }, 2200);
+    } catch {
+      // Clipboard blocked in restricted context
+    }
+  };
 
   const publishedVehicles = useMemo(
     () => vehicles.filter((v) => v.status === 'published'),
@@ -40,14 +69,25 @@ export function StorefrontView({
   const filteredVehicles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = publishedVehicles.filter((v) => {
-      const matchesBody = bodyFilter === 'Todos' || v.bodyType === bodyFilter;
+      const matchesBody =
+        bodyFilter === 'Todos'
+          ? true
+          : bodyFilter === 'Carros'
+            ? v.bodyType !== 'Moto'
+            : bodyFilter === 'Motos'
+              ? v.bodyType === 'Moto'
+              : v.bodyType === bodyFilter;
       const searchable = `${v.brand} ${v.model} ${v.version} ${v.year} ${v.city}`.toLowerCase();
       const matchesSearch = !q || searchable.includes(q);
       return matchesBody && matchesSearch;
     });
 
     if (sortBy === 'menor-preco') {
-      return [...list].sort((a, b) => calculateListingPrice(a) - calculateListingPrice(b));
+      return [...list].sort(
+        (a, b) =>
+          (calculateListingPrice(a) || Number.MAX_SAFE_INTEGER) -
+          (calculateListingPrice(b) || Number.MAX_SAFE_INTEGER)
+      );
     }
     if (sortBy === 'menor-km') {
       return [...list].sort((a, b) => a.mileage - b.mileage);
@@ -247,13 +287,15 @@ export function StorefrontView({
                   aria-label={`Ver detalhes de ${vehicle.brand} ${vehicle.model} ${vehicle.year}`}
                   className="group bg-white border border-slate-200 rounded-xl overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:border-slate-300 cursor-pointer flex flex-col focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700"
                 >
-                  {/* 4:3 Image Dominant Area */}
-                  <div className="aspect-4/3 bg-slate-100 overflow-hidden">
+                  {/* 16:9 Uncut Image Dominant Area */}
+                  <div className="aspect-video bg-slate-900 overflow-hidden">
                     <VehicleImage
                       src={vehicle.imageUrl}
+                      fallbackSrcs={vehicle.photos?.map((p) => p.dataUrl)}
                       alt={`${vehicle.brand} ${vehicle.model} ${vehicle.year}`}
                       title={`${vehicle.brand} ${vehicle.model}`}
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                      fit="contain"
+                      className="transition-transform duration-300 group-hover:scale-[1.02]"
                     />
                   </div>
 
@@ -274,22 +316,57 @@ export function StorefrontView({
                     <div className="pt-4 border-t border-slate-100 flex items-end justify-between gap-3">
                       <div>
                         <p className="font-mono tabular-nums text-xl font-bold text-slate-950">
-                          {formatBRL(listingPrice)}
+                          {formatListingPrice(listingPrice)}
                         </p>
                         <p className="text-xs text-slate-600 mt-0.5">
-                          {listingPrice < vehicle.fipePrice
-                            ? `Abaixo da FIPE (${formatBRL(vehicle.fipePrice)}) · à vista/financiado`
-                            : listingPrice === vehicle.fipePrice
-                              ? 'Preço Tabela FIPE · à vista ou financiado'
-                              : 'Valor à vista ou financiado'}
+                          {listingPrice <= 0
+                            ? 'Analisamos propostas à vista'
+                            : vehicle.fipePrice > 0 && listingPrice < vehicle.fipePrice
+                              ? `Abaixo da FIPE (${formatBRL(vehicle.fipePrice)}) · à vista/financiado`
+                              : vehicle.fipePrice > 0 && listingPrice === vehicle.fipePrice
+                                ? 'Preço Tabela FIPE · à vista ou financiado'
+                                : 'Valor à vista ou financiado'}
                         </p>
                         <p className="text-[11px] text-slate-500 mt-0.5">
                           {formatNegotiationSummary(vehicle)}
                         </p>
                       </div>
                       <span className="text-xs font-semibold text-blue-700 group-hover:text-blue-800 whitespace-nowrap shrink-0">
-                        Consultar crédito →
+                        {listingPrice > 0 ? 'Consultar crédito →' : 'Enviar proposta →'}
                       </span>
+                    </div>
+
+                    {/* Share / Send to someone action bar */}
+                    <div
+                      className="pt-3 border-t border-slate-100 flex items-center gap-2"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <a
+                        href={buildWhatsAppShareHref(buildVehicleShareMessage(vehicle, profile))}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        <Share2 className="w-3.5 h-3.5 shrink-0" />
+                        Enviar para alguém
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyVehicleLink(vehicle)}
+                        className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        {copiedVehicleId === vehicle.id ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                            Copiado
+                          </>
+                        ) : (
+                          <>
+                            <Link2 className="w-3.5 h-3.5 shrink-0" />
+                            Copiar link
+                          </>
+                        )}
+                      </button>
                     </div>
                   </div>
                 </article>

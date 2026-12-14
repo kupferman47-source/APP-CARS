@@ -1,62 +1,189 @@
-import { useState, type ChangeEvent } from 'react';
-import { Camera, Check, Eye, Loader2, Trash2, X } from 'lucide-react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { AlertCircle, Camera, Check, Eye, Images, Loader2, Shield, Trash2, X } from 'lucide-react';
 import type { BodyType, VehiclePhoto } from '../types';
 import {
   compressImageFile,
   getPhotoAnglesForBodyType,
   type PhotoAngleSlot,
 } from '../data/photoAngles';
+import {
+  autoProtectPhotosBatch,
+  autoProtectUploadedPhoto,
+} from '../utils/photoPrivacy';
+
+export interface UploadedSlotPhoto {
+  /** Public photo shown on the storefront (with plates & third-party contacts hidden) */
+  dataUrl: string;
+  /** Original unmasked photo stored privately for the broker panel only */
+  originalDataUrl?: string;
+  redactedContacts?: number;
+  redactedPlates?: number;
+}
 
 interface PhotoAngleUploaderProps {
   bodyType: BodyType;
-  photosBySlot: Record<string, string>;
-  onChange: (next: Record<string, string>) => void;
+  brokerWhatsapp?: string;
+  photosBySlot: Record<string, UploadedSlotPhoto>;
+  onChange: (next: Record<string, UploadedSlotPhoto>) => void;
 }
 
 export function PhotoAngleUploader({
   bodyType,
+  brokerWhatsapp,
   photosBySlot,
   onChange,
 }: PhotoAngleUploaderProps) {
   const slots = getPhotoAnglesForBodyType(bodyType);
-  const [compressingSlot, setCompressingSlot] = useState<string | null>(null);
+  const [processingSlots, setProcessingSlots] = useState<
+    Record<string, 'compressing' | 'protecting'>
+  >({});
   const [previewExample, setPreviewExample] = useState<PhotoAngleSlot | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const latestPhotosRef = useRef(photosBySlot);
+  useEffect(() => {
+    latestPhotosRef.current = photosBySlot;
+  }, [photosBySlot]);
+
+  const updateSlotPhoto = (slotId: string, entry: UploadedSlotPhoto) => {
+    const next = { ...latestPhotosRef.current, [slotId]: entry };
+    latestPhotosRef.current = next;
+    onChange(next);
+  };
+
+  const setSlotStage = (slotId: string, stage: 'compressing' | 'protecting' | null) => {
+    setProcessingSlots((prev) => {
+      if (!stage) {
+        const next = { ...prev };
+        delete next[slotId];
+        return next;
+      }
+      return { ...prev, [slotId]: stage };
+    });
+  };
 
   const uploadedCount = slots.filter((slot) => Boolean(photosBySlot[slot.id])).length;
+  const remainingSlots = slots.filter((slot) => !photosBySlot[slot.id]);
+  const activeProtectingCount = Object.keys(processingSlots).length;
+
+  const processSingleSlotFile = async (slotId: string, file: File) => {
+    setUploadError(null);
+    setSlotStage(slotId, 'compressing');
+    try {
+      // 1. Compress and display preview immediately (fast!)
+      const compressedDataUrl = await compressImageFile(file);
+      updateSlotPhoto(slotId, { dataUrl: compressedDataUrl });
+
+      // 2. Run fast plate & contact protection in parallel
+      setSlotStage(slotId, 'protecting');
+      const protectedResult = await autoProtectUploadedPhoto(
+        compressedDataUrl,
+        brokerWhatsapp
+      );
+      if (latestPhotosRef.current[slotId]) {
+        updateSlotPhoto(slotId, {
+          dataUrl: protectedResult.publicDataUrl,
+          originalDataUrl: protectedResult.originalDataUrl,
+          redactedContacts: protectedResult.contactCount,
+          redactedPlates: protectedResult.plateCount,
+        });
+      }
+    } catch (err) {
+      setUploadError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível carregar essa imagem. Tente JPG, PNG ou HEIC.'
+      );
+    } finally {
+      setSlotStage(slotId, null);
+    }
+  };
 
   const handleFileChange = async (slot: PhotoAngleSlot, e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    setCompressingSlot(slot.id);
+    await processSingleSlotFile(slot.id, file);
+  };
+
+  const handleBatchUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const selectedFiles = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (selectedFiles.length === 0) return;
+
+    const targetSlots = remainingSlots.length > 0 ? remainingSlots : slots;
+    const pairs = selectedFiles
+      .slice(0, targetSlots.length)
+      .map((file, idx) => ({ slotId: targetSlots[idx].id, file }));
+
+    setUploadError(null);
+    // Step 1: Compress all selected photos immediately in parallel so previews show in < 1s
+    const compressedPairs: Array<{ slotId: string; dataUrl: string }> = [];
+    let failedCount = 0;
+    await Promise.all(
+      pairs.map(async ({ slotId, file }) => {
+        setSlotStage(slotId, 'compressing');
+        try {
+          const dataUrl = await compressImageFile(file);
+          updateSlotPhoto(slotId, { dataUrl });
+          compressedPairs.push({ slotId, dataUrl });
+        } catch {
+          failedCount += 1;
+          setSlotStage(slotId, null);
+        }
+      })
+    );
+    if (failedCount > 0) {
+      setUploadError(
+        `${failedCount} foto(s) não pôde(ram) ser lida(s). Use JPG, PNG, WEBP ou foto HEIC do iPhone.`
+      );
+    }
+
+    // Step 2: Protect plates in a single batched vision call
+    compressedPairs.forEach((item) => setSlotStage(item.slotId, 'protecting'));
     try {
-      const compressedDataUrl = await compressImageFile(file);
-      onChange({
-        ...photosBySlot,
-        [slot.id]: compressedDataUrl,
+      const batch = await autoProtectPhotosBatch(
+        compressedPairs.map((item) => ({
+          sourceUrl: item.dataUrl,
+          label: slots.find((s) => s.id === item.slotId)?.label,
+        })),
+        brokerWhatsapp,
+        'Daniel'
+      );
+      compressedPairs.forEach((current, idx) => {
+        const res = batch.results[idx];
+        if (res && latestPhotosRef.current[current.slotId] && (res.plateCount > 0 || res.contactCount > 0)) {
+          updateSlotPhoto(current.slotId, {
+            dataUrl: res.publicDataUrl,
+            originalDataUrl: res.originalDataUrl,
+            redactedContacts: res.contactCount,
+            redactedPlates: res.plateCount,
+          });
+        }
       });
     } finally {
-      setCompressingSlot(null);
-      e.target.value = '';
+      compressedPairs.forEach((item) => setSlotStage(item.slotId, null));
     }
   };
 
   const handleRemove = (slotId: string) => {
-    const next = { ...photosBySlot };
+    const next = { ...latestPhotosRef.current };
     delete next[slotId];
+    latestPhotosRef.current = next;
     onChange(next);
   };
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-xs font-semibold text-slate-900">
             {bodyType === 'Moto'
-              ? 'Fotos da moto (siga os modelos abaixo)'
-              : 'Fotos do carro 4 portas (siga os 10 modelos abaixo)'}
+              ? 'Fotos da moto (envie todas de uma vez ou por ângulo)'
+              : 'Fotos do veículo (envie todas de uma vez ou por ângulo)'}
           </p>
           <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-            Toque em qualquer caixinha para tirar a foto na hora ou escolher da galeria do celular. Não precisa preencher todas agora — envie quantas conseguir.
+            Selecione várias fotos da galeria de uma só vez. Placas e telefones são ocultados automaticamente na vitrine.
           </p>
         </div>
         <span className="font-mono tabular-nums text-xs font-semibold text-blue-700">
@@ -64,28 +191,95 @@ export function PhotoAngleUploader({
         </span>
       </div>
 
+      {/* Fast Multi-Photo Batch Selector */}
+      <label className="flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-lg border-2 border-dashed border-blue-300 bg-blue-50/70 hover:bg-blue-50 text-xs font-semibold text-blue-800 transition-colors cursor-pointer">
+        <Images className="w-4 h-4 text-blue-700 shrink-0" />
+        <span>
+          {activeProtectingCount > 0
+            ? `Protegendo placas (${activeProtectingCount} restante${activeProtectingCount > 1 ? 's' : ''}) — pode continuar preenchendo`
+            : remainingSlots.length > 0
+              ? `Selecionar várias fotos de uma vez (até ${remainingSlots.length})`
+              : 'Substituir fotos em lote'}
+        </span>
+        <input
+          type="file"
+          accept="image/*,.heic,.heif,.jpg,.jpeg,.png,.webp"
+          multiple
+          onChange={handleBatchUpload}
+          className="sr-only"
+        />
+      </label>
+
+      {uploadError && (
+        <div
+          role="alert"
+          className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2"
+        >
+          <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+          <span>{uploadError}</span>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 sm:grid-cols-2 gap-3">
         {slots.map((slot) => {
-          const uploadedUrl = photosBySlot[slot.id];
-          const isCompressing = compressingSlot === slot.id;
+          const uploaded = photosBySlot[slot.id];
+          const slotStage = processingSlots[slot.id];
+          const isProcessing = Boolean(slotStage);
+          const processingLabel =
+            slotStage === 'protecting'
+              ? 'Protegendo placa...'
+              : 'Otimizando foto...';
+
+          const redactedContacts = uploaded?.redactedContacts ?? 0;
+          const redactedPlates = uploaded?.redactedPlates ?? 0;
+          const protectionBadge =
+            redactedContacts > 0 && redactedPlates > 0
+              ? 'Placa e contato ocultados'
+              : redactedContacts > 0
+                ? 'Contato ocultado'
+                : redactedPlates > 0
+                  ? 'Placa ocultada'
+                  : null;
 
           return (
             <div
               key={slot.id}
               className={`rounded-lg border overflow-hidden bg-white transition-colors ${
-                uploadedUrl
+                uploaded
                   ? 'border-emerald-300 ring-1 ring-emerald-200'
                   : 'border-slate-200 hover:border-blue-400'
               }`}
             >
               {/* Visual Preview / Guided Angle Example Area */}
-              <div className="relative aspect-4/3 bg-slate-100 overflow-hidden">
-                {uploadedUrl ? (
-                  <img
-                    src={uploadedUrl}
-                    alt={`Foto enviada: ${slot.label}`}
-                    className="w-full h-full object-cover"
-                  />
+              <div className={`relative aspect-video overflow-hidden ${uploaded ? 'bg-slate-900' : 'bg-slate-100'}`}>
+                {uploaded ? (
+                  <>
+                    <img
+                      src={uploaded.dataUrl}
+                      alt=""
+                      aria-hidden="true"
+                      className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-45 pointer-events-none select-none"
+                    />
+                    <img
+                      src={uploaded.dataUrl}
+                      alt={`Foto enviada: ${slot.label}`}
+                      className="relative z-10 w-full h-full object-contain"
+                    />
+                    {isProcessing && (
+                      <div className="absolute inset-0 z-20 bg-slate-950/55 flex flex-col items-center justify-center p-2 text-center">
+                        <Loader2 className="w-5 h-5 animate-spin text-white" />
+                        <span className="mt-1.5 text-[11px] font-semibold text-white">
+                          {processingLabel}
+                        </span>
+                      </div>
+                    )}
+                    {protectionBadge && !isProcessing && (
+                      <span className="absolute bottom-2 left-2 z-20 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-950/85 text-white text-[10px] font-semibold">
+                        <Shield className="w-2.5 h-2.5 text-emerald-400" />
+                        {protectionBadge}
+                      </span>
+                    )}
+                  </>
                 ) : slot.exampleImageUrl ? (
                   <>
                     <img
@@ -96,32 +290,32 @@ export function PhotoAngleUploader({
                     />
                     <div className="absolute inset-0 bg-slate-950/25 flex flex-col items-center justify-center p-2 text-center pointer-events-none">
                       <span className="w-8 h-8 rounded-full bg-white/95 text-blue-700 flex items-center justify-center shadow-sm">
-                        {isCompressing ? (
+                        {isProcessing ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
                         ) : (
                           <Camera className="w-4 h-4" />
                         )}
                       </span>
                       <span className="mt-1.5 text-[11px] font-semibold text-white drop-shadow-xs">
-                        {isCompressing ? 'Otimizando...' : 'Toque para enviar'}
+                        {isProcessing ? processingLabel : 'Toque para enviar'}
                       </span>
                     </div>
                   </>
                 ) : (
                   <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center text-slate-500">
-                    {isCompressing ? (
+                    {isProcessing ? (
                       <Loader2 className="w-5 h-5 animate-spin text-blue-700" />
                     ) : (
                       <Camera className="w-5 h-5 text-slate-400" />
                     )}
                     <span className="mt-1.5 text-[11px] font-medium text-slate-600">
-                      {isCompressing ? 'Otimizando...' : 'Toque para enviar'}
+                      {isProcessing ? processingLabel : 'Toque para enviar'}
                     </span>
                   </div>
                 )}
 
                 {/* Full-area clickable file input when empty */}
-                {!uploadedUrl && (
+                {!uploaded && (
                   <label
                     aria-label={`Enviar foto ${slot.label}`}
                     className="absolute inset-0 z-10 cursor-pointer"
@@ -141,7 +335,7 @@ export function PhotoAngleUploader({
                 </span>
 
                 {/* Uploaded Check or Example Preview Button (top-right) */}
-                {uploadedUrl ? (
+                {uploaded ? (
                   <div className="absolute top-2 right-2 z-20 flex items-center gap-1">
                     <span
                       title="Foto enviada"
@@ -186,7 +380,7 @@ export function PhotoAngleUploader({
                     {slot.instruction}
                   </p>
                 </div>
-                {uploadedUrl && (
+                {uploaded && (
                   <label className="text-[11px] font-semibold text-blue-700 hover:text-blue-800 shrink-0 cursor-pointer">
                     Trocar
                     <input
@@ -268,7 +462,7 @@ export function PhotoAngleUploader({
 
 export function buildVehiclePhotosArray(
   bodyType: BodyType,
-  photosBySlot: Record<string, string>
+  photosBySlot: Record<string, UploadedSlotPhoto>
 ): VehiclePhoto[] {
   const slots = getPhotoAnglesForBodyType(bodyType);
   return slots
@@ -276,6 +470,7 @@ export function buildVehiclePhotosArray(
     .map((slot) => ({
       slotId: slot.id,
       label: slot.label,
-      dataUrl: photosBySlot[slot.id],
+      dataUrl: photosBySlot[slot.id].dataUrl,
+      originalDataUrl: photosBySlot[slot.id].originalDataUrl,
     }));
 }

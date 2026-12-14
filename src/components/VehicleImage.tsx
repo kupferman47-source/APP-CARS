@@ -3,22 +3,41 @@ import { CarFront } from 'lucide-react';
 
 interface VehicleImageProps {
   src?: string;
+  fallbackSrcs?: string[];
   alt: string;
   title?: string;
   subtitle?: string;
   className?: string;
+  fit?: 'cover' | 'contain';
 }
 
 export function VehicleImage({
   src,
+  fallbackSrcs,
   alt,
   title,
   subtitle,
-  className = 'w-full h-full object-cover',
+  className = '',
+  fit = 'cover',
 }: VehicleImageProps) {
-  const [hasError, setHasError] = useState(false);
+  const [failedSrcs, setFailedSrcs] = useState<Record<string, true>>({});
 
-  if (!src || hasError) {
+  const candidates: string[] = [];
+  const rawList = [src, ...(fallbackSrcs ?? [])];
+  for (const item of rawList) {
+    const trimmed = typeof item === 'string' ? item.trim() : '';
+    if (trimmed && !candidates.includes(trimmed)) {
+      candidates.push(trimmed);
+    }
+  }
+
+  const activeSrc = candidates.find((candidate) => !failedSrcs[candidate]) ?? '';
+
+  const markFailed = (badSrc: string) => {
+    setFailedSrcs((prev) => (prev[badSrc] ? prev : { ...prev, [badSrc]: true }));
+  };
+
+  if (!activeSrc) {
     return (
       <div
         role="img"
@@ -40,13 +59,34 @@ export function VehicleImage({
     );
   }
 
+  if (fit === 'contain') {
+    return (
+      <div className="relative w-full h-full overflow-hidden bg-slate-900 flex items-center justify-center">
+        <img
+          src={activeSrc}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-45 pointer-events-none select-none"
+        />
+        <img
+          src={activeSrc}
+          alt={alt}
+          referrerPolicy="no-referrer"
+          onError={() => markFailed(activeSrc)}
+          className={`relative z-10 w-full h-full object-contain ${className}`.trim()}
+        />
+      </div>
+    );
+  }
+
   return (
     <img
-      src={src}
+      src={activeSrc}
       alt={alt}
       referrerPolicy="no-referrer"
-      onError={() => setHasError(true)}
-      className={className}
+      onError={() => markFailed(activeSrc)}
+      className={className || 'w-full h-full object-cover'}
     />
   );
 }

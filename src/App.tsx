@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   INITIAL_BROKER_PROFILE,
   INITIAL_LEADS,
@@ -19,6 +19,7 @@ import type {
   ProspectStatus,
   SellerProspect,
   Vehicle,
+  VehiclePhoto,
   VehicleStatus,
 } from './types';
 import { Header } from './components/Header';
@@ -30,16 +31,57 @@ import { BrokerPanelView } from './components/BrokerPanelView';
 import { downloadBrokerVCard } from './utils/formatters';
 
 const STORAGE_KEYS = {
-  vehicles: 'paraiso_to_vehicles_v7',
+  vehicles: 'paraiso_to_vehicles_v36',
   leads: 'paraiso_to_leads_v3',
   prospects: 'paraiso_to_prospects_v3',
-  profile: 'paraiso_to_profile_v8',
+  profile: 'paraiso_to_profile_v9',
 };
+
+const IDB_SENTINEL = '"__IDB_OVERFLOW__"';
+const IDB_NAME = 'paraiso_to_stock_db';
+const IDB_STORE = 'kv';
+
+function openStockIdb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_STORE)) {
+        db.createObjectStore(IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function saveVehiclesToIdb(vehicles: Vehicle[]): Promise<void> {
+  const db = await openStockIdb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, 'readwrite');
+    tx.objectStore(IDB_STORE).put(vehicles, STORAGE_KEYS.vehicles);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+}
+
+async function loadVehiclesFromIdb(): Promise<Vehicle[] | null> {
+  const db = await openStockIdb();
+  const result = await new Promise<Vehicle[] | null>((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, 'readonly');
+    const req = tx.objectStore(IDB_STORE).get(STORAGE_KEYS.vehicles);
+    req.onsuccess = () => resolve(Array.isArray(req.result) ? (req.result as Vehicle[]) : null);
+    req.onerror = () => reject(req.error);
+  });
+  db.close();
+  return result;
+}
 
 function loadFromStorage<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
+    if (!raw || raw === IDB_SENTINEL) return fallback;
     return JSON.parse(raw) as T;
   } catch {
     return fallback;
@@ -71,11 +113,49 @@ export default function App() {
     }
   }, [profile]);
 
+  const hasMutatedVehiclesRef = useRef(false);
+  const isHydratingIdbRef = useRef<boolean>((() => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.vehicles) === IDB_SENTINEL;
+    } catch {
+      return false;
+    }
+  })());
+
   useEffect(() => {
+    if (!isHydratingIdbRef.current) return;
+    loadVehiclesFromIdb()
+      .then((saved) => {
+        if (saved && saved.length > 0 && !hasMutatedVehiclesRef.current) {
+          setVehicles(saved);
+        }
+      })
+      .catch(() => {
+        // Keep initial vehicles if IDB unavailable
+      })
+      .finally(() => {
+        isHydratingIdbRef.current = false;
+      });
+  }, []);
+
+  useEffect(() => {
+    if (isHydratingIdbRef.current) return;
     try {
       localStorage.setItem(STORAGE_KEYS.vehicles, JSON.stringify(vehicles));
     } catch {
-      // Ignore storage quota errors
+      // If payload exceeds localStorage quota (e.g., large ZIP import), persist in IndexedDB
+      saveVehiclesToIdb(vehicles)
+        .then(() => {
+          try {
+            localStorage.removeItem(STORAGE_KEYS.vehicles);
+            localStorage.setItem(STORAGE_KEYS.vehicles, IDB_SENTINEL);
+          } catch {
+            // Ignore sentinel error
+          }
+        })
+        .catch(() => {
+          // Ignore storage quota errors
+        });
     }
   }, [vehicles]);
 
@@ -95,11 +175,48 @@ export default function App() {
     }
   }, [prospects]);
 
+  // Auto-open a specific vehicle when someone visits a shared ?veiculo=<id> link
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const sharedId = params.get('veiculo');
+      if (!sharedId) return;
+      const found = vehicles.find((v) => v.id === sharedId && v.status === 'published');
+      if (found) {
+        setSelectedVehicle(found);
+      }
+    } catch {
+      // Ignore URL parsing errors
+    }
+    // Run only once on initial mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleNavigate = (section: AppSection) => {
+    setActiveSection(section);
+  };
+
+  const handleSelectVehicle = (vehicle: Vehicle | null) => {
+    setSelectedVehicle(vehicle);
+    try {
+      const url = new URL(window.location.href);
+      if (vehicle) {
+        url.searchParams.set('veiculo', vehicle.id);
+      } else {
+        url.searchParams.delete('veiculo');
+      }
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Ignore history API restrictions
+    }
+  };
+
   const todayISO = () => new Date().toISOString().slice(0, 10);
 
   const handleSellerSubmitVehicle = (
     input: Omit<Vehicle, 'id' | 'createdAt' | 'status'>
   ) => {
+    hasMutatedVehiclesRef.current = true;
     const newVehicle: Vehicle = {
       ...input,
       listingPrice: Math.max(0, input.listingPrice),
@@ -113,6 +230,7 @@ export default function App() {
   const handleBrokerAddVehicle = (
     input: Omit<Vehicle, 'id' | 'createdAt' | 'status'>
   ) => {
+    hasMutatedVehiclesRef.current = true;
     const newVehicle: Vehicle = {
       ...input,
       listingPrice: Math.max(0, input.listingPrice),
@@ -121,6 +239,65 @@ export default function App() {
       createdAt: todayISO(),
     };
     setVehicles((prev) => [newVehicle, ...prev]);
+  };
+
+  const handleImportVehicles = async (
+    importedVehicles: Vehicle[],
+    options?: { replacePhotosOnExisting?: boolean }
+  ): Promise<{ addedCount: number; updatedPhotosCount: number; skippedDuplicates: number }> => {
+    const replacePhotosOnExisting = Boolean(options?.replacePhotosOnExisting);
+    const existingIdsSnapshot = new Set(vehicles.map((v) => v.id));
+    let addedCount = 0;
+    let updatedPhotosCount = 0;
+    let skippedDuplicates = 0;
+
+    for (const item of importedVehicles) {
+      if (existingIdsSnapshot.has(item.id)) {
+        if (replacePhotosOnExisting && ((item.photos && item.photos.length > 0) || item.imageUrl)) {
+          updatedPhotosCount += 1;
+        } else {
+          skippedDuplicates += 1;
+        }
+      } else {
+        existingIdsSnapshot.add(item.id);
+        addedCount += 1;
+      }
+    }
+
+    setVehicles((prev) => {
+      const incomingById = new Map<string, Vehicle>();
+      for (const item of importedVehicles) {
+        if (!incomingById.has(item.id)) {
+          incomingById.set(item.id, item);
+        }
+      }
+
+      const existingIds = new Set(prev.map((v) => v.id));
+      const updatedPrev = replacePhotosOnExisting
+        ? prev.map((existing) => {
+            const match = incomingById.get(existing.id);
+            if (!match || (!(match.photos && match.photos.length > 0) && !match.imageUrl)) {
+              return existing;
+            }
+            return {
+              ...existing,
+              photos: match.photos && match.photos.length > 0 ? match.photos : existing.photos,
+              imageUrl: match.photos?.[0]?.dataUrl || match.imageUrl || existing.imageUrl,
+            };
+          })
+        : prev;
+
+      const uniqueIncoming: Vehicle[] = [];
+      for (const item of importedVehicles) {
+        if (existingIds.has(item.id)) continue;
+        existingIds.add(item.id);
+        uniqueIncoming.push(item);
+      }
+      if (uniqueIncoming.length === 0) return updatedPrev;
+      return [...uniqueIncoming, ...updatedPrev];
+    });
+
+    return { addedCount, updatedPhotosCount, skippedDuplicates };
   };
 
   const handleUpdateVehicleStatus = (id: string, status: VehicleStatus) => {
@@ -134,7 +311,8 @@ export default function App() {
     commissionType: CommissionType,
     commissionValue: number,
     fipePrice: number,
-    listingPrice: number
+    listingPrice: number,
+    licensePlate?: string
   ) => {
     setVehicles((prev) =>
       prev.map((v) =>
@@ -145,9 +323,29 @@ export default function App() {
               commissionValue,
               fipePrice,
               listingPrice: Math.max(0, listingPrice),
+              licensePlate: licensePlate !== undefined ? licensePlate.trim().toUpperCase() || undefined : v.licensePlate,
             }
           : v
       )
+    );
+  };
+
+  const handleUpdateVehiclePhotos = (id: string, photos: VehiclePhoto[]) => {
+    hasMutatedVehiclesRef.current = true;
+    const firstValidPhoto = photos.find((p) => Boolean(p.dataUrl?.trim())) ?? photos[0];
+    const nextImageUrl = firstValidPhoto ? firstValidPhoto.dataUrl : '';
+    setVehicles((prev) =>
+      prev.map((v) => {
+        if (v.id !== id) return v;
+        return {
+          ...v,
+          photos,
+          imageUrl: nextImageUrl,
+        };
+      })
+    );
+    setSelectedVehicle((prev) =>
+      prev && prev.id === id ? { ...prev, photos, imageUrl: nextImageUrl } : prev
     );
   };
 
@@ -217,6 +415,9 @@ export default function App() {
         // Ignore storage errors
       }
     });
+    saveVehiclesToIdb(INITIAL_VEHICLES).catch(() => {
+      // Ignore IDB errors
+    });
   };
 
   return (
@@ -224,7 +425,7 @@ export default function App() {
       <Header
         brandName={profile.brandName}
         activeSection={activeSection}
-        onNavigate={setActiveSection}
+        onNavigate={handleNavigate}
       />
 
       <main className="flex-1">
@@ -232,8 +433,8 @@ export default function App() {
           <StorefrontView
             vehicles={vehicles}
             profile={profile}
-            onSelectVehicle={setSelectedVehicle}
-            onNavigate={setActiveSection}
+            onSelectVehicle={handleSelectVehicle}
+            onNavigate={handleNavigate}
           />
         )}
 
@@ -241,7 +442,7 @@ export default function App() {
           <SellerIntakeView
             profile={profile}
             onSubmitVehicle={handleSellerSubmitVehicle}
-            onNavigate={setActiveSection}
+            onNavigate={handleNavigate}
           />
         )}
 
@@ -261,7 +462,9 @@ export default function App() {
             profile={profile}
             onUpdateVehicleStatus={handleUpdateVehicleStatus}
             onUpdateVehicleCommission={handleUpdateVehicleCommission}
+            onUpdateVehiclePhotos={handleUpdateVehiclePhotos}
             onAddVehicleManually={handleBrokerAddVehicle}
+            onImportVehicles={handleImportVehicles}
             onUpdateLeadStage={handleUpdateLeadStage}
             onUpdateLeadApproval={handleUpdateLeadApproval}
             onAddProspect={handleAddProspect}
@@ -296,28 +499,28 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveSection('vitrine')}
+              onClick={() => handleNavigate('vitrine')}
               className="hover:text-slate-900 transition-colors cursor-pointer"
             >
               Vitrine
             </button>
             <button
               type="button"
-              onClick={() => setActiveSection('vender')}
+              onClick={() => handleNavigate('vender')}
               className="hover:text-slate-900 transition-colors cursor-pointer"
             >
               Vender meu veículo
             </button>
             <button
               type="button"
-              onClick={() => setActiveSection('financiamento')}
+              onClick={() => handleNavigate('financiamento')}
               className="hover:text-slate-900 transition-colors cursor-pointer"
             >
               Financiamento
             </button>
             <button
               type="button"
-              onClick={() => setActiveSection('painel')}
+              onClick={() => handleNavigate('painel')}
               className="hover:text-slate-900 transition-colors cursor-pointer"
             >
               Painel do Corretor
@@ -329,7 +532,7 @@ export default function App() {
       <VehicleDetailModal
         vehicle={selectedVehicle}
         profile={profile}
-        onClose={() => setSelectedVehicle(null)}
+        onClose={() => handleSelectVehicle(null)}
         onCreateLead={handleCreateLead}
       />
     </div>

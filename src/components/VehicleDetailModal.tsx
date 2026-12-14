@@ -1,17 +1,26 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { AlertCircle, Bike, Car, Check, ChevronLeft, ChevronRight, MessageCircle, ShieldCheck, UserPlus, X } from 'lucide-react';
+import { AlertCircle, Bike, Car, Check, ChevronLeft, ChevronRight, ExternalLink, Instagram, Link2, Loader2, Maximize2, MessageCircle, Share2, ShieldCheck, UserPlus, X } from 'lucide-react';
 import type { BrokerProfile, BuyerLead, BuyerTradeInKind, IncomeProfile, Vehicle } from '../types';
 import {
+  buildVehicleShareMessage,
+  buildVehicleShareUrl,
   buildWhatsAppHref,
+  buildWhatsAppShareHref,
   calculateListingPrice,
   downloadBrokerVCard,
   formatBRL,
   formatCPFInput,
   formatDateInput,
+  formatListingPrice,
   formatMileage,
   formatNegotiationSummary,
   formatPhoneInput,
+  generateVehicleAdCopy,
 } from '../utils/formatters';
+import {
+  buildInstagramPostFiles,
+  shareOrDownloadInstagramFiles,
+} from '../utils/instagramPost';
 import { VehicleImage } from './VehicleImage';
 
 interface VehicleDetailModalProps {
@@ -53,7 +62,26 @@ export function VehicleDetailModal({
   const [formError, setFormError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [contactSaved, setContactSaved] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [postingIgMode, setPostingIgMode] = useState<'single' | 'carousel' | null>(null);
+  const [igBuildProgress, setIgBuildProgress] = useState<{ done: number; total: number } | null>(null);
+  const [cachedIgFiles, setCachedIgFiles] = useState<{
+    coverUrl: string;
+    mode: 'single' | 'carousel';
+    files: File[];
+  } | null>(null);
+  const [instagramStatus, setInstagramStatus] = useState<string | null>(null);
+
+  const galleryPhotos = vehicle
+    ? vehicle.photos && vehicle.photos.length > 0
+      ? vehicle.photos
+      : [{ slotId: 'cover', label: 'Foto principal', dataUrl: vehicle.imageUrl }]
+    : [];
+  const safePhotoIndex =
+    galleryPhotos.length > 0 ? Math.min(activePhotoIndex, galleryPhotos.length - 1) : 0;
+  const hasMultiplePhotos = galleryPhotos.length > 1;
 
   useEffect(() => {
     if (vehicle) {
@@ -72,28 +100,57 @@ export function VehicleDetailModal({
       setFormError(null);
       setSubmitted(false);
       setContactSaved(false);
+      setLinkCopied(false);
       setActivePhotoIndex(0);
+      setLightboxOpen(false);
+      setPostingIgMode(null);
+      setIgBuildProgress(null);
+      setCachedIgFiles(null);
+      setInstagramStatus(null);
     }
   }, [vehicle]);
 
   useEffect(() => {
     if (!vehicle) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (lightboxOpen) {
+          setLightboxOpen(false);
+        } else {
+          onClose();
+        }
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (hasMultiplePhotos && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setActivePhotoIndex((prev) => (prev - 1 + galleryPhotos.length) % galleryPhotos.length);
+      } else if (hasMultiplePhotos && e.key === 'ArrowRight') {
+        e.preventDefault();
+        setActivePhotoIndex((prev) => (prev + 1) % galleryPhotos.length);
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [vehicle, onClose]);
+  }, [vehicle, onClose, lightboxOpen, hasMultiplePhotos, galleryPhotos.length]);
 
   if (!vehicle) return null;
 
-  const recommendedDownPayment = Math.round((listingPrice * 0.3) / 500) * 500;
-  const maxDownPayment = Math.round((listingPrice * 0.8) / 500) * 500;
-  const clampedDownPayment = Math.min(Math.max(downPayment, 0), maxDownPayment);
+  const currentPhoto = galleryPhotos[safePhotoIndex];
+
+  const hasFixedPrice = listingPrice > 0;
+  const recommendedDownPayment = hasFixedPrice
+    ? Math.round((listingPrice * 0.3) / 500) * 500
+    : 0;
+  const maxDownPayment = hasFixedPrice ? Math.round((listingPrice * 0.8) / 500) * 500 : 0;
+  const clampedDownPayment = hasFixedPrice
+    ? Math.min(Math.max(downPayment, 0), maxDownPayment)
+    : Math.max(0, downPayment);
   const downPaymentPercent =
-    listingPrice > 0 ? Math.round((clampedDownPayment / listingPrice) * 100) : 0;
-  const isBelowRecommended = clampedDownPayment < recommendedDownPayment;
-  const financedAmount = Math.max(0, listingPrice - clampedDownPayment);
+    hasFixedPrice ? Math.round((clampedDownPayment / listingPrice) * 100) : 0;
+  const isBelowRecommended = hasFixedPrice && clampedDownPayment < recommendedDownPayment;
+  const financedAmount = hasFixedPrice ? Math.max(0, listingPrice - clampedDownPayment) : 0;
 
   const fullTitle = `${vehicle.brand} ${vehicle.model} ${vehicle.version} ${vehicle.year}`;
 
@@ -102,7 +159,8 @@ export function VehicleDetailModal({
     ? `${tradeInKind}${parsedTradeInValue > 0 ? ` no valor de ${formatBRL(parsedTradeInValue)}` : ' (valor a informar)'}`
     : '';
 
-  const whatsappMessage = `Olá! Gostaria de receber a simulação real de financiamento pela ${profile.brandName}:
+  const whatsappMessage = hasFixedPrice
+    ? `Olá! Gostaria de receber a simulação real de financiamento pela ${profile.brandName}:
 - Veículo: ${fullTitle} (${formatBRL(listingPrice)})
 - Entrada pretendida: ${clampedDownPayment > 0 ? `${formatBRL(clampedDownPayment)} (${downPaymentPercent}%)` : 'Sem entrada (0%)'}
 - Valor aproximado a financiar: ${formatBRL(financedAmount)} (${months}x)
@@ -110,7 +168,15 @@ export function VehicleDetailModal({
 - CPF: ${buyerCpf || '(a informar)'}
 - Data de nascimento: ${buyerBirthDate || '(a informar)'}
 - Telefone: ${buyerPhone || '(a informar)'}
-- CNH: ${hasCnh ? 'Sim' : 'Não'} | Renda: ${incomeProfile}${hasTradeIn ? `\n- Veículo para dar de entrada: ${tradeInSummaryText}` : ''}`;
+- CNH: ${hasCnh ? 'Sim' : 'Não'} | Renda: ${incomeProfile}${hasTradeIn ? `\n- Veículo para dar de entrada: ${tradeInSummaryText}` : ''}`
+    : `Olá! Tenho interesse neste veículo na ${profile.brandName}:
+- Veículo: ${fullTitle} (Sob consulta · propostas à vista)
+- Proposta / Entrada pretendida: ${clampedDownPayment > 0 ? formatBRL(clampedDownPayment) : 'A combinar'}
+- Nome completo: ${buyerName || '(a informar)'}
+- CPF: ${buyerCpf || '(a informar)'}
+- Data de nascimento: ${buyerBirthDate || '(a informar)'}
+- Telefone: ${buyerPhone || '(a informar)'}
+- CNH: ${hasCnh ? 'Sim' : 'Não'} | Renda: ${incomeProfile}${hasTradeIn ? `\n- Veículo na negociação: ${tradeInSummaryText}` : ''}`;
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -197,84 +263,100 @@ export function VehicleDetailModal({
         <div className="overflow-y-auto grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 pb-safe">
           {/* Left Column: Photo Gallery + Technical Breakdown */}
           <div className="lg:col-span-6 p-4 sm:p-6 space-y-5 sm:space-y-6">
-            {(() => {
-              const galleryPhotos =
-                vehicle.photos && vehicle.photos.length > 0
-                  ? vehicle.photos
-                  : [{ slotId: 'cover', label: 'Foto principal', dataUrl: vehicle.imageUrl }];
-              const safeIndex = Math.min(activePhotoIndex, galleryPhotos.length - 1);
-              const currentPhoto = galleryPhotos[safeIndex];
-              const hasMultiple = galleryPhotos.length > 1;
-
-              return (
-                <div className="space-y-2.5">
-                  <div className="relative aspect-4/3 rounded-lg overflow-hidden bg-slate-100 border border-slate-200">
-                    <VehicleImage
-                      src={currentPhoto.dataUrl}
-                      alt={`${fullTitle} — ${currentPhoto.label}`}
-                      title={`${vehicle.brand} ${vehicle.model}`}
-                    />
-                    {hasMultiple && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setActivePhotoIndex(
-                              (safeIndex - 1 + galleryPhotos.length) % galleryPhotos.length
-                            )
-                          }
-                          aria-label="Foto anterior"
-                          className="absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-slate-950/70 hover:bg-slate-950 text-white flex items-center justify-center transition-colors cursor-pointer"
-                        >
-                          <ChevronLeft className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setActivePhotoIndex((safeIndex + 1) % galleryPhotos.length)
-                          }
-                          aria-label="Próxima foto"
-                          className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-slate-950/70 hover:bg-slate-950 text-white flex items-center justify-center transition-colors cursor-pointer"
-                        >
-                          <ChevronRight className="w-4 h-4" />
-                        </button>
-                        <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between text-[11px] text-white">
-                          <span className="px-2 py-0.5 rounded bg-slate-950/75 font-medium truncate max-w-[75%]">
-                            {currentPhoto.label}
-                          </span>
-                          <span className="px-2 py-0.5 rounded bg-slate-950/75 font-mono tabular-nums">
-                            {safeIndex + 1}/{galleryPhotos.length}
-                          </span>
-                        </div>
-                      </>
-                    )}
-                  </div>
-
-                  {hasMultiple && (
-                    <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                      {galleryPhotos.map((photo, idx) => (
-                        <button
-                          key={photo.slotId}
-                          type="button"
-                          onClick={() => setActivePhotoIndex(idx)}
-                          className={`relative w-16 h-12 rounded-md overflow-hidden border shrink-0 transition-all cursor-pointer ${
-                            idx === safeIndex
-                              ? 'border-blue-700 ring-2 ring-blue-700/30'
-                              : 'border-slate-200 opacity-75 hover:opacity-100'
-                          }`}
-                        >
-                          <img
-                            src={photo.dataUrl}
-                            alt={photo.label}
-                            className="w-full h-full object-cover"
-                          />
-                        </button>
-                      ))}
+            <div className="space-y-2.5">
+              <div
+                onClick={() => setLightboxOpen(true)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setLightboxOpen(true);
+                  }
+                }}
+                aria-label={`Ampliar foto: ${currentPhoto.label}`}
+                className="relative aspect-video rounded-lg overflow-hidden bg-slate-900 border border-slate-200 cursor-zoom-in group/photo"
+              >
+                <VehicleImage
+                  src={currentPhoto.dataUrl}
+                  alt={`${fullTitle} — ${currentPhoto.label}`}
+                  title={`${vehicle.brand} ${vehicle.model}`}
+                  fit="contain"
+                />
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setLightboxOpen(true);
+                  }}
+                  aria-label="Ver foto em tela cheia"
+                  className="absolute top-2.5 right-2.5 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-950/75 hover:bg-slate-950 text-white text-[11px] font-medium transition-colors cursor-pointer"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  <span>Ampliar</span>
+                </button>
+                {hasMultiplePhotos && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActivePhotoIndex(
+                          (safePhotoIndex - 1 + galleryPhotos.length) % galleryPhotos.length
+                        );
+                      }}
+                      aria-label="Foto anterior"
+                      className="absolute left-2 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-slate-950/75 hover:bg-slate-950 text-white flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActivePhotoIndex((safePhotoIndex + 1) % galleryPhotos.length);
+                      }}
+                      aria-label="Próxima foto"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-slate-950/75 hover:bg-slate-950 text-white flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                    <div className="absolute bottom-2 left-2 right-2 z-20 flex items-center justify-between text-[11px] text-white pointer-events-none">
+                      <span className="px-2 py-0.5 rounded bg-slate-950/80 font-medium truncate max-w-[75%]">
+                        {currentPhoto.label}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-slate-950/80 font-mono tabular-nums">
+                        {safePhotoIndex + 1}/{galleryPhotos.length}
+                      </span>
                     </div>
-                  )}
+                  </>
+                )}
+              </div>
+
+              {hasMultiplePhotos && (
+                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                  {galleryPhotos.map((photo, idx) => (
+                    <button
+                      key={photo.slotId}
+                      type="button"
+                      onClick={() => setActivePhotoIndex(idx)}
+                      aria-label={`Ver foto ${idx + 1}: ${photo.label}`}
+                      className={`relative w-16 h-12 rounded-md overflow-hidden border bg-slate-900 shrink-0 transition-all cursor-pointer ${
+                        idx === safePhotoIndex
+                          ? 'border-blue-700 ring-2 ring-blue-700/30 opacity-100'
+                          : 'border-slate-200 opacity-75 hover:opacity-100'
+                      }`}
+                    >
+                      <img
+                        src={photo.dataUrl}
+                        alt={photo.label}
+                        className="w-full h-full object-contain"
+                      />
+                    </button>
+                  ))}
                 </div>
-              );
-            })()}
+              )}
+            </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 border-y border-slate-200">
               <div>
@@ -330,36 +412,273 @@ export function VehicleDetailModal({
               </span>
               <span>Bancos: {profile.partnerBanks}</span>
             </div>
+
+            <div className="pt-3 border-t border-slate-200 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={postingIgMode !== null}
+                  onClick={async () => {
+                    setPostingIgMode('single');
+                    setInstagramStatus(null);
+                    try {
+                      const coverUrl = currentPhoto?.dataUrl || vehicle.imageUrl;
+                      let files: File[];
+
+                      if (
+                        cachedIgFiles &&
+                        cachedIgFiles.coverUrl === coverUrl &&
+                        cachedIgFiles.mode === 'single' &&
+                        cachedIgFiles.files.length === 1
+                      ) {
+                        files = cachedIgFiles.files;
+                      } else {
+                        const built = await buildInstagramPostFiles({
+                          vehicle,
+                          profile,
+                          coverPhotoUrl: coverUrl,
+                          mode: 'single',
+                        });
+                        files = built.files;
+                        setCachedIgFiles({ coverUrl, mode: 'single', files });
+                      }
+
+                      const igCopy = generateVehicleAdCopy(vehicle, profile, {
+                        channel: 'instagram',
+                        includeFinancingHook: true,
+                        includeCardDownPayment: true,
+                        includeZeroDownOption: false,
+                      });
+                      const result = await shareOrDownloadInstagramFiles({
+                        files,
+                        caption: igCopy.body,
+                        title: `${vehicle.brand} ${vehicle.model} ${vehicle.year}`,
+                      });
+                      if (result.mode === 'shared') {
+                        setInstagramStatus(
+                          'Compartilhamento aberto com a capa 4:5 e legenda copiada! Escolha o ícone do Instagram e cole a legenda.'
+                        );
+                      } else if (result.mode === 'needs_tap') {
+                        setInstagramStatus(
+                          'Capa 4:5 pronta! Toque mais uma vez em "Enviar capa agora" para abrir o ícone do Instagram.'
+                        );
+                      } else if (result.mode === 'downloaded') {
+                        setInstagramStatus(
+                          'Arte 4:5 baixada e legenda copiada! Abra o Instagram ou Meta Business Suite abaixo e cole a legenda.'
+                        );
+                      }
+                    } catch {
+                      setInstagramStatus('Não foi possível gerar a capa agora. Tente novamente.');
+                    } finally {
+                      setPostingIgMode(null);
+                    }
+                  }}
+                  className="w-full sm:w-auto flex-1 min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-bold text-white bg-gradient-to-r from-pink-600 via-rose-600 to-amber-500 hover:from-pink-700 hover:via-rose-700 hover:to-amber-600 disabled:opacity-60 rounded-lg shadow-xs transition-all whitespace-nowrap cursor-pointer"
+                >
+                  {postingIgMode === 'single' ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      Gerando capa 4:5...
+                    </>
+                  ) : cachedIgFiles &&
+                    cachedIgFiles.mode === 'single' &&
+                    cachedIgFiles.coverUrl === (currentPhoto?.dataUrl || vehicle.imageUrl) ? (
+                    <>
+                      <Instagram className="w-3.5 h-3.5 shrink-0" />
+                      Enviar capa agora (Instagram)
+                    </>
+                  ) : (
+                    <>
+                      <Instagram className="w-3.5 h-3.5 shrink-0" />
+                      Direto p/ Instagram (1 foto)
+                    </>
+                  )}
+                </button>
+                {galleryPhotos.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={postingIgMode !== null}
+                    onClick={async () => {
+                      setPostingIgMode('carousel');
+                      setInstagramStatus(null);
+                      try {
+                        const coverUrl = currentPhoto?.dataUrl || vehicle.imageUrl;
+                        let files: File[];
+
+                        if (
+                          cachedIgFiles &&
+                          cachedIgFiles.coverUrl === coverUrl &&
+                          cachedIgFiles.mode === 'carousel' &&
+                          cachedIgFiles.files.length > 1
+                        ) {
+                          files = cachedIgFiles.files;
+                        } else {
+                          const built = await buildInstagramPostFiles({
+                            vehicle,
+                            profile,
+                            coverPhotoUrl: coverUrl,
+                            mode: 'carousel',
+                            maxCarouselSlides: 10,
+                            onProgress: (done, total) => setIgBuildProgress({ done, total }),
+                          });
+                          files = built.files;
+                          setCachedIgFiles({ coverUrl, mode: 'carousel', files });
+                        }
+
+                        const igCopy = generateVehicleAdCopy(vehicle, profile, {
+                          channel: 'instagram',
+                          includeFinancingHook: true,
+                          includeCardDownPayment: true,
+                          includeZeroDownOption: false,
+                        });
+                        const result = await shareOrDownloadInstagramFiles({
+                          files,
+                          caption: igCopy.body,
+                          title: `${vehicle.brand} ${vehicle.model} ${vehicle.year}`,
+                        });
+                        if (result.mode === 'shared') {
+                          setInstagramStatus(
+                            `Carrossel com ${files.length} fotos pronto e legenda copiada! Toque em "Salvar ${files.length} Imagens" na galeria e depois clique em "Abrir Instagram" abaixo para selecionar todas no carrossel (o Instagram só aceita 1 foto no envio direto).`
+                          );
+                        } else if (result.mode === 'needs_tap') {
+                          setInstagramStatus(
+                            `Todas as ${files.length} fotos do carrossel já estão prontas! Toque mais uma vez em "Salvar ${files.length} fotos" para abrir o menu e salvar na galeria.`
+                          );
+                        } else if (result.mode === 'downloaded') {
+                          setInstagramStatus(
+                            `Todas as ${files.length} fotos (4:5) foram baixadas e a legenda foi copiada! Abra o Instagram ou Meta Business Suite abaixo para subir o carrossel.`
+                          );
+                        }
+                      } catch {
+                        setInstagramStatus('Não foi possível gerar o carrossel agora. Tente novamente.');
+                      } finally {
+                        setPostingIgMode(null);
+                        setIgBuildProgress(null);
+                      }
+                    }}
+                    className="w-full sm:w-auto flex-1 min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-pink-800 bg-pink-50 hover:bg-pink-100 border border-pink-200 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    {postingIgMode === 'carousel' ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        {igBuildProgress
+                          ? `Gerando ${igBuildProgress.done}/${igBuildProgress.total}...`
+                          : 'Gerando carrossel...'}
+                      </>
+                    ) : cachedIgFiles &&
+                      cachedIgFiles.mode === 'carousel' &&
+                      cachedIgFiles.coverUrl === (currentPhoto?.dataUrl || vehicle.imageUrl) ? (
+                      <>
+                        <Instagram className="w-3.5 h-3.5 shrink-0" />
+                        Salvar {cachedIgFiles.files.length} fotos prontas
+                      </>
+                    ) : (
+                      <>
+                        <Instagram className="w-3.5 h-3.5 shrink-0" />
+                        Carrossel ({Math.min(10, galleryPhotos.length)} fotos)
+                      </>
+                    )}
+                  </button>
+                )}
+                <a
+                  href={buildWhatsAppShareHref(buildVehicleShareMessage(vehicle, profile))}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <Share2 className="w-3.5 h-3.5 shrink-0" />
+                  Enviar no WhatsApp
+                </a>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const shareUrl = buildVehicleShareUrl(vehicle.id);
+                    try {
+                      if (navigator.clipboard?.writeText) {
+                        await navigator.clipboard.writeText(shareUrl);
+                      }
+                      setLinkCopied(true);
+                      setTimeout(() => setLinkCopied(false), 2200);
+                    } catch {
+                      // Ignore clipboard restriction
+                    }
+                  }}
+                  className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  {linkCopied ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      Link copiado
+                    </>
+                  ) : (
+                    <>
+                      <Link2 className="w-3.5 h-3.5 shrink-0" />
+                      Copiar link
+                    </>
+                  )}
+                </button>
+              </div>
+              {instagramStatus && (
+                <div className="text-xs text-pink-950 bg-pink-50 border border-pink-200 rounded-lg px-3 py-2.5 space-y-2 leading-relaxed">
+                  <p>{instagramStatus}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href="https://www.instagram.com/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold text-white bg-pink-600 hover:bg-pink-700 rounded-md transition-colors"
+                    >
+                      <Instagram className="w-3.5 h-3.5" />
+                      Abrir Instagram
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                    <a
+                      href="https://business.facebook.com/latest/composer"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-md transition-colors"
+                    >
+                      Meta Business Suite
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Right Column: Real Simulation Data Intake (No Installment Shown) */}
           <div className="lg:col-span-6 p-4 sm:p-6 bg-slate-50/70 space-y-5">
             <div className="space-y-1.5">
               <p className="text-xs font-medium text-slate-500">
-                {listingPrice < vehicle.fipePrice
-                  ? `Valor pedido (abaixo da Tabela FIPE de ${formatBRL(vehicle.fipePrice)})`
-                  : listingPrice === vehicle.fipePrice
-                    ? 'Valor pedido — Preço Tabela FIPE'
-                    : 'Valor pedido pelo proprietário'}
+                {!hasFixedPrice
+                  ? 'Valor de negociação'
+                  : vehicle.fipePrice > 0 && listingPrice < vehicle.fipePrice
+                    ? `Valor pedido (abaixo da Tabela FIPE de ${formatBRL(vehicle.fipePrice)})`
+                    : vehicle.fipePrice > 0 && listingPrice === vehicle.fipePrice
+                      ? 'Valor pedido — Preço Tabela FIPE'
+                      : 'Valor pedido'}
               </p>
               <p className="font-mono tabular-nums text-3xl font-bold text-slate-950">
-                {formatBRL(listingPrice)}
+                {formatListingPrice(listingPrice)}
               </p>
               <p className="text-xs text-slate-700 leading-relaxed">
-                Valor para compra à vista ou financiada.{' '}
+                {hasFixedPrice ? 'Valor para compra à vista ou financiada. ' : ''}
                 <span className="text-slate-600">
                   {vehicle.acceptsTradeIn
                     ? `${formatNegotiationSummary(vehicle)} — em trocas, avaliamos a diferença ou volta adequada.`
                     : `${formatNegotiationSummary(vehicle)}.`}
                 </span>
               </p>
-              <p className="text-xs text-slate-500 pt-0.5">
-                Base sugerida pelos bancos:{' '}
-                <strong className="font-mono tabular-nums text-slate-800">
-                  30% ({formatBRL(recommendedDownPayment)})
-                </strong>{' '}
-                · a simulação real é feita diretamente no seu CPF
-              </p>
+              {hasFixedPrice && (
+                <p className="text-xs text-slate-500 pt-0.5">
+                  Base sugerida pelos bancos:{' '}
+                  <strong className="font-mono tabular-nums text-slate-800">
+                    30% ({formatBRL(recommendedDownPayment)})
+                  </strong>{' '}
+                  · a simulação real é feita diretamente no seu CPF
+                </p>
+              )}
             </div>
 
             {submitted ? (
@@ -407,19 +726,23 @@ export function VehicleDetailModal({
                   </p>
                 </div>
 
-                {/* Custom Down Payment Input + Slider + 30% Benchmark Shortcut */}
+                {/* Custom Down Payment / Offer Input + Slider */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <label htmlFor="modal-downpayment-input" className="text-slate-700 font-medium">
-                      Quanto você deseja dar de entrada?
+                      {hasFixedPrice
+                        ? 'Quanto você deseja dar de entrada?'
+                        : 'Sua proposta à vista ou valor de entrada'}
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => setDownPayment(recommendedDownPayment)}
-                      className="text-xs font-semibold text-blue-700 hover:text-blue-800 whitespace-nowrap cursor-pointer"
-                    >
-                      Usar base 30%
-                    </button>
+                    {hasFixedPrice && (
+                      <button
+                        type="button"
+                        onClick={() => setDownPayment(recommendedDownPayment)}
+                        className="text-xs font-semibold text-blue-700 hover:text-blue-800 whitespace-nowrap cursor-pointer"
+                      >
+                        Usar base 30%
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -431,41 +754,48 @@ export function VehicleDetailModal({
                         id="modal-downpayment-input"
                         type="number"
                         min={0}
-                        max={maxDownPayment}
+                        max={hasFixedPrice ? maxDownPayment : undefined}
                         step={500}
-                        value={clampedDownPayment}
+                        value={clampedDownPayment || ''}
+                        placeholder={hasFixedPrice ? '0' : 'Informe sua proposta ou entrada'}
                         onChange={(e) => setDownPayment(Math.max(0, Number(e.target.value) || 0))}
                         className="w-full pl-9 pr-3 py-2 text-sm font-mono tabular-nums font-semibold bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
                       />
                     </div>
-                    <span className="font-mono tabular-nums text-xs font-semibold text-slate-600 shrink-0 w-12 text-right">
-                      {downPaymentPercent}%
-                    </span>
+                    {hasFixedPrice && (
+                      <span className="font-mono tabular-nums text-xs font-semibold text-slate-600 shrink-0 w-12 text-right">
+                        {downPaymentPercent}%
+                      </span>
+                    )}
                   </div>
 
-                  <input
-                    aria-label="Ajustar valor de entrada"
-                    type="range"
-                    min={0}
-                    max={maxDownPayment}
-                    step={500}
-                    value={clampedDownPayment}
-                    onChange={(e) => setDownPayment(Number(e.target.value))}
-                    className="w-full accent-blue-700 cursor-pointer"
-                  />
+                  {hasFixedPrice && (
+                    <>
+                      <input
+                        aria-label="Ajustar valor de entrada"
+                        type="range"
+                        min={0}
+                        max={maxDownPayment}
+                        step={500}
+                        value={clampedDownPayment}
+                        onChange={(e) => setDownPayment(Number(e.target.value))}
+                        className="w-full accent-blue-700 cursor-pointer"
+                      />
 
-                  <div className="flex items-center justify-between text-xs text-slate-600">
-                    <span>Saldo aproximado a financiar:</span>
-                    <span className="font-mono tabular-nums font-bold text-slate-950">
-                      {formatBRL(financedAmount)}
-                    </span>
-                  </div>
+                      <div className="flex items-center justify-between text-xs text-slate-600">
+                        <span>Saldo aproximado a financiar:</span>
+                        <span className="font-mono tabular-nums font-bold text-slate-950">
+                          {formatBRL(financedAmount)}
+                        </span>
+                      </div>
 
-                  {isBelowRecommended && (
-                    <p className="text-xs text-slate-600 bg-white border border-slate-200 rounded-lg p-3 leading-relaxed">
-                      Sua entrada está abaixo da base de 30% ({formatBRL(recommendedDownPayment)}) que os bancos costumam pedir, mas{' '}
-                      <strong className="text-slate-900">envie seus dados mesmo assim</strong>: verificamos aprovação no seu CPF ou opções de veículos compatíveis com a sua entrada.
-                    </p>
+                      {isBelowRecommended && (
+                        <p className="text-xs text-slate-600 bg-white border border-slate-200 rounded-lg p-3 leading-relaxed">
+                          Sua entrada está abaixo da base de 30% ({formatBRL(recommendedDownPayment)}) que os bancos costumam pedir, mas{' '}
+                          <strong className="text-slate-900">envie seus dados mesmo assim</strong>: verificamos aprovação no seu CPF ou opções de veículos compatíveis com a sua entrada.
+                        </p>
+                      )}
+                    </>
                   )}
                 </div>
 
@@ -724,6 +1054,106 @@ export function VehicleDetailModal({
           </div>
         </div>
       </div>
+
+      {/* Fullscreen Lightbox Viewer */}
+      {lightboxOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Visualização ampliada — ${fullTitle}`}
+          className="fixed inset-0 z-[60] bg-slate-950/95 backdrop-blur-xs flex flex-col justify-between p-3 sm:p-6"
+          onClick={(e) => {
+            e.stopPropagation();
+            setLightboxOpen(false);
+          }}
+        >
+          <div
+            className="flex items-center justify-between gap-4 text-white max-w-6xl w-full mx-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-semibold truncate">{fullTitle}</p>
+              <p className="text-xs text-slate-300 truncate">
+                {currentPhoto.label} · {safePhotoIndex + 1} de {galleryPhotos.length}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLightboxOpen(false)}
+              aria-label="Fechar foto ampliada"
+              className="w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div
+            className="relative flex-1 flex items-center justify-center my-3 min-h-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {hasMultiplePhotos && (
+              <button
+                type="button"
+                onClick={() =>
+                  setActivePhotoIndex(
+                    (safePhotoIndex - 1 + galleryPhotos.length) % galleryPhotos.length
+                  )
+                }
+                aria-label="Foto anterior"
+                className="absolute left-1 sm:left-3 z-10 w-11 h-11 rounded-full bg-slate-900/80 hover:bg-slate-800 border border-white/15 text-white flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+            )}
+
+            <img
+              src={currentPhoto.dataUrl}
+              alt={`${fullTitle} — ${currentPhoto.label}`}
+              className="max-h-[78vh] max-w-[92vw] w-auto h-auto object-contain rounded-lg shadow-2xl select-none"
+            />
+
+            {hasMultiplePhotos && (
+              <button
+                type="button"
+                onClick={() =>
+                  setActivePhotoIndex((safePhotoIndex + 1) % galleryPhotos.length)
+                }
+                aria-label="Próxima foto"
+                className="absolute right-1 sm:right-3 z-10 w-11 h-11 rounded-full bg-slate-900/80 hover:bg-slate-800 border border-white/15 text-white flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            )}
+          </div>
+
+          {hasMultiplePhotos && (
+            <div
+              className="flex items-center justify-center gap-2 overflow-x-auto pb-1 max-w-4xl mx-auto w-full"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {galleryPhotos.map((photo, idx) => (
+                <button
+                  key={photo.slotId}
+                  type="button"
+                  onClick={() => setActivePhotoIndex(idx)}
+                  aria-label={`Selecionar foto ${idx + 1}: ${photo.label}`}
+                  className={`relative w-14 h-10 rounded overflow-hidden border bg-slate-900 shrink-0 transition-all cursor-pointer ${
+                    idx === safePhotoIndex
+                      ? 'border-white ring-2 ring-white/40 opacity-100'
+                      : 'border-white/20 opacity-60 hover:opacity-100'
+                  }`}
+                >
+                  <img
+                    src={photo.dataUrl}
+                    alt={photo.label}
+                    className="w-full h-full object-contain"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

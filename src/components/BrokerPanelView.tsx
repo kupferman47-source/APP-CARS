@@ -1,14 +1,31 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  Bike,
   Camera,
+  Car,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
+  Eye,
+  EyeOff,
+  Images,
+  Instagram,
+  Loader2,
+  Lock,
+  Maximize2,
   Megaphone,
   MessageCircle,
   Plus,
   RotateCcw,
+  Search,
   Settings,
+  Shield,
+  Sparkles,
+  Star,
+  Trash2,
+  Upload,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -24,6 +41,7 @@ import type {
   SellerProspect,
   TradeInVehicleType,
   Vehicle,
+  VehiclePhoto,
   VehicleStatus,
 } from '../types';
 import {
@@ -33,13 +51,25 @@ import {
   calculateOwnerNetPrice,
   downloadLeadVCard,
   formatBRL,
+  formatListingPrice,
   formatMileage,
   formatNegotiationSummary,
+  type AdChannel,
 } from '../utils/formatters';
 import { PARTNER_BANKS_LIST } from '../data/initialData';
-import { downloadVehiclePhoto } from '../data/photoAngles';
+import { compressImageFile, downloadVehiclePhoto } from '../data/photoAngles';
+import {
+  autoProtectPhotosBatch,
+  quickAnalyzeVehiclePhotos,
+} from '../utils/photoPrivacy';
+import {
+  parseCleanDealerStockFile,
+  type StockImportProgress,
+} from '../utils/stockImport';
 import { BrokerAdStudio } from './BrokerAdStudio';
 import { BrokerProspectsTab } from './BrokerProspectsTab';
+import { PlateMaskEditorModal } from './PlateMaskEditorModal';
+import { VehicleImage } from './VehicleImage';
 
 interface BrokerPanelViewProps {
   vehicles: Vehicle[];
@@ -52,9 +82,15 @@ interface BrokerPanelViewProps {
     commissionType: CommissionType,
     commissionValue: number,
     fipePrice: number,
-    listingPrice: number
+    listingPrice: number,
+    licensePlate?: string
   ) => void;
+  onUpdateVehiclePhotos: (id: string, photos: VehiclePhoto[]) => void;
   onAddVehicleManually: (vehicle: Omit<Vehicle, 'id' | 'createdAt' | 'status'>) => void;
+  onImportVehicles: (
+    vehicles: Vehicle[],
+    options?: { replacePhotosOnExisting?: boolean }
+  ) => Promise<{ addedCount: number; updatedPhotosCount?: number; skippedDuplicates: number }>;
   onUpdateLeadStage: (id: string, stage: LeadStage) => void;
   onUpdateLeadApproval: (id: string, approvedBank: string, approvedInstallment: number) => void;
   onAddProspect: (prospect: Omit<SellerProspect, 'id' | 'createdAt'>) => void;
@@ -84,7 +120,9 @@ export function BrokerPanelView({
   profile,
   onUpdateVehicleStatus,
   onUpdateVehicleCommission,
+  onUpdateVehiclePhotos,
   onAddVehicleManually,
+  onImportVehicles,
   onUpdateLeadStage,
   onUpdateLeadApproval,
   onAddProspect,
@@ -92,17 +130,28 @@ export function BrokerPanelView({
   onUpdateProfile,
   onResetDemoData,
 }: BrokerPanelViewProps) {
+  const [brokerSessionToken, setBrokerSessionToken] = useState<string | null>(null);
+  const [pinConfiguredOnServer, setPinConfiguredOnServer] = useState<boolean>(true);
+  const [isUnlocking, setIsUnlocking] = useState(false);
+  const isUnlocked = brokerSessionToken !== null;
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState<string | null>(null);
+
   const [activeTab, setActiveTab] = useState<BrokerTab>('estoque');
   const [adStudioVehicleId, setAdStudioVehicleId] = useState<string | null>(null);
+  const [adStudioChannel, setAdStudioChannel] = useState<AdChannel>('instagram');
   const [inventoryFilter, setInventoryFilter] = useState<'all' | VehicleStatus>('all');
+  const [vehicleTypeFilter, setVehicleTypeFilter] = useState<'all' | 'cars' | 'motos'>('all');
+  const [inventorySearch, setInventorySearch] = useState('');
   const [leadFilter, setLeadFilter] = useState<'all' | LeadStage>('all');
 
-  // Inline FIPE & commission editing
+  // Inline FIPE, commission & private plate editing
   const [editingVehicleId, setEditingVehicleId] = useState<string | null>(null);
   const [editFipePrice, setEditFipePrice] = useState('');
   const [editListingPrice, setEditListingPrice] = useState('');
   const [editCommissionType, setEditCommissionType] = useState<CommissionType>('percent');
   const [editCommissionValue, setEditCommissionValue] = useState('5');
+  const [editLicensePlate, setEditLicensePlate] = useState('');
 
   // Inline real bank approval editing for leads
   const [editingLeadId, setEditingLeadId] = useState<string | null>(null);
@@ -110,29 +159,86 @@ export function BrokerPanelView({
   const [editLeadInstallment, setEditLeadInstallment] = useState('');
   const [copiedLeadId, setCopiedLeadId] = useState<string | null>(null);
 
-  // Settings, Photo Gallery & Manual Vehicle Modals
+  // Settings, Photo Gallery, Plate Masking & Manual Vehicle Modals
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsDraft, setSettingsDraft] = useState<BrokerProfile>(profile);
   const [addCarOpen, setAddCarOpen] = useState(false);
-  const [viewingPhotosVehicle, setViewingPhotosVehicle] = useState<Vehicle | null>(null);
+  const [viewingPhotosVehicleId, setViewingPhotosVehicleId] = useState<string | null>(null);
+  const [photoPrivacyView, setPhotoPrivacyView] = useState<'public' | 'original'>('public');
+  const [plateEditorTarget, setPlateEditorTarget] = useState<{
+    vehicleId: string;
+    slotId: string;
+  } | null>(null);
+  const [viewingPhotoFullscreen, setViewingPhotoFullscreen] = useState<{
+    vehicleId: string;
+    index: number;
+  } | null>(null);
+  const [selectedCardPhotoIdx, setSelectedCardPhotoIdx] = useState<Record<string, number>>({});
+  const [confirmDeletePhotoKey, setConfirmDeletePhotoKey] = useState<string | null>(null);
 
-  // Manual car form
+  // Fast broker vehicle creation form
   const [newBrand, setNewBrand] = useState('');
   const [newModel, setNewModel] = useState('');
   const [newVersion, setNewVersion] = useState('');
-  const [newYear, setNewYear] = useState('2022');
-  const [newKm, setNewKm] = useState('40000');
+  const [newYear, setNewYear] = useState('2023');
+  const [newKm, setNewKm] = useState('');
+  const [newColor, setNewColor] = useState('');
+  const [newTransmission, setNewTransmission] = useState<'Automático' | 'CVT' | 'Manual'>('Automático');
+  const [newFuel, setNewFuel] = useState<'Flex' | 'Gasolina' | 'Híbrido' | 'Diesel'>('Flex');
   const [newBody, setNewBody] = useState<BodyType>('SUV');
-  const [newOwnerName, setNewOwnerName] = useState('');
-  const [newOwnerPhone, setNewOwnerPhone] = useState('');
-  const [newFipePrice, setNewFipePrice] = useState('90000');
-  const [newListingPrice, setNewListingPrice] = useState('90000');
+  const [newLicensePlate, setNewLicensePlate] = useState('');
+  const [newDescription, setNewDescription] = useState('');
+  const [newOwnerName, setNewOwnerName] = useState('Estoque Classificados Paraíso-TO');
+  const [newOwnerPhone, setNewOwnerPhone] = useState(profile.whatsappNumber);
+  const [newFipePrice, setNewFipePrice] = useState('');
+  const [newListingPrice, setNewListingPrice] = useState('');
   const [newCommType, setNewCommType] = useState<CommissionType>(profile.defaultCommissionType);
   const [newCommVal, setNewCommVal] = useState(String(profile.defaultCommissionValue));
   const [newNegotiationPref, setNewNegotiationPref] =
     useState<NegotiationPreference>('troca_moto_carro');
   const [newTradeInTypes, setNewTradeInTypes] = useState<TradeInVehicleType>('Moto ou Carro');
-  const [newTradeInMax, setNewTradeInMax] = useState('30000');
+  const [newTradeInMax, setNewTradeInMax] = useState('');
+  const [newHasInspection, setNewHasInspection] = useState(false);
+  const [newPhotos, setNewPhotos] = useState<VehiclePhoto[]>([]);
+  const [isAnalyzingPhotos, setIsAnalyzingPhotos] = useState(false);
+  const [isProtectingPhotos, setIsProtectingPhotos] = useState(false);
+  const [isOptimizingQuickPhotos, setIsOptimizingQuickPhotos] = useState(false);
+  const [quickAddStatus, setQuickAddStatus] = useState<string | null>(null);
+
+  // Stock import (.zip / .json clean-dealer-stock-v1)
+  const stockImportInputRef = useRef<HTMLInputElement | null>(null);
+  const stockRefreshInputRef = useRef<HTMLInputElement | null>(null);
+  const [isImportingStock, setIsImportingStock] = useState(false);
+  const [importProgress, setImportProgress] = useState<StockImportProgress | null>(null);
+  const [importNotice, setImportNotice] = useState<{
+    tone: 'success' | 'info' | 'error';
+    message: string;
+  } | null>(null);
+
+  // Batch plate stamping ("Daniel / 66 99680 9480") for imported or custom vehicles
+  const [isBatchStampingPlates, setIsBatchStampingPlates] = useState(false);
+  const [batchStampProgress, setBatchStampProgress] = useState<{
+    done: number;
+    total: number;
+    currentTitle: string;
+  } | null>(null);
+  const [isStampingModalVehicle, setIsStampingModalVehicle] = useState(false);
+  const [stampingRowVehicleId, setStampingRowVehicleId] = useState<string | null>(null);
+  const [isReplacingModalPhotos, setIsReplacingModalPhotos] = useState(false);
+  const [replacingRowVehicleId, setReplacingRowVehicleId] = useState<string | null>(null);
+  const [rowPhotoActionMode, setRowPhotoActionMode] = useState<'add' | 'replace' | null>(null);
+  const [replacingSinglePhotoKey, setReplacingSinglePhotoKey] = useState<string | null>(null);
+  const [modalStampStatus, setModalStampStatus] = useState<string | null>(null);
+  const replaceAllPhotosInputRef = useRef<HTMLInputElement | null>(null);
+  const addModalPhotosInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceSinglePhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceRowPhotosInputRef = useRef<HTMLInputElement | null>(null);
+  const addCardPhotosInputRef = useRef<HTMLInputElement | null>(null);
+  const replacingSingleTargetRef = useRef<{ vehicleId: string; slotId: string } | null>(null);
+  const addingPhotosVehicleIdRef = useRef<string | null>(null);
+  const replacingRowVehicleIdRef = useRef<string | null>(null);
+  const vehiclesRef = useRef(vehicles);
+  vehiclesRef.current = vehicles;
 
   // Financial & Operational KPIs
   const kpis = useMemo(() => {
@@ -169,19 +275,143 @@ export function BrokerPanelView({
       realizedCommission,
       pendingCount: pending.length,
       publishedCount: published.length,
+      soldCount: sold.length,
       activeLeads,
     };
   }, [vehicles, leads]);
 
+  const vehicleTypeCounts = useMemo(() => {
+    let cars = 0;
+    let motos = 0;
+    for (const v of vehicles) {
+      if (v.bodyType === 'Moto') motos += 1;
+      else cars += 1;
+    }
+    return { all: vehicles.length, cars, motos };
+  }, [vehicles]);
+
   const filteredVehicles = useMemo(() => {
-    if (inventoryFilter === 'all') return vehicles;
-    return vehicles.filter((v) => v.status === inventoryFilter);
-  }, [vehicles, inventoryFilter]);
+    const q = inventorySearch.trim().toLowerCase();
+    return vehicles.filter((v) => {
+      if (inventoryFilter !== 'all' && v.status !== inventoryFilter) return false;
+      if (vehicleTypeFilter === 'cars' && v.bodyType === 'Moto') return false;
+      if (vehicleTypeFilter === 'motos' && v.bodyType !== 'Moto') return false;
+      if (q) {
+        const haystack = `${v.brand} ${v.model} ${v.version} ${v.year} ${v.city} ${v.licensePlate || ''} ${v.bodyType}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [vehicles, inventoryFilter, vehicleTypeFilter, inventorySearch]);
 
   const filteredLeads = useMemo(() => {
     if (leadFilter === 'all') return leads;
     return leads.filter((l) => l.stage === leadFilter);
   }, [leads, leadFilter]);
+
+  const viewingPhotosVehicle = useMemo(
+    () => vehicles.find((v) => v.id === viewingPhotosVehicleId) ?? null,
+    [vehicles, viewingPhotosVehicleId]
+  );
+
+  const plateEditorVehicle = useMemo(
+    () => (plateEditorTarget ? vehicles.find((v) => v.id === plateEditorTarget.vehicleId) ?? null : null),
+    [vehicles, plateEditorTarget]
+  );
+
+  const maskingPhoto = useMemo(() => {
+    if (!plateEditorVehicle || !plateEditorTarget) return null;
+    const list =
+      plateEditorVehicle.photos && plateEditorVehicle.photos.length > 0
+        ? plateEditorVehicle.photos
+        : plateEditorVehicle.imageUrl
+          ? [{ slotId: 'capa-importada', label: 'Foto Principal (Capa)', dataUrl: plateEditorVehicle.imageUrl }]
+          : [];
+    return list.find((p) => p.slotId === plateEditorTarget.slotId) ?? null;
+  }, [plateEditorVehicle, plateEditorTarget]);
+
+  const customDataVehicles = useMemo(() => {
+    return vehicles.filter((v) => {
+      if (v.photos && v.photos.length > 0) {
+        return v.photos.some((p) => p.dataUrl.startsWith('data:image/'));
+      }
+      return v.imageUrl.startsWith('data:image/');
+    });
+  }, [vehicles]);
+
+  const vehiclesNeedingPlateStamp = useMemo(() => {
+    return customDataVehicles.filter((v) => {
+      if (v.photos && v.photos.length > 0) {
+        const cover = v.photos[0];
+        return cover.dataUrl.startsWith('data:image/') && !cover.originalDataUrl;
+      }
+      return v.imageUrl.startsWith('data:image/');
+    });
+  }, [customDataVehicles]);
+
+  useEffect(() => {
+    if (isUnlocked) return;
+    fetch('/api/broker/auth-status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { pinConfigured?: boolean } | null) => {
+        if (data && typeof data.pinConfigured === 'boolean') {
+          setPinConfiguredOnServer(data.pinConfigured);
+        }
+      })
+      .catch(() => {
+        // Keep default state
+      });
+  }, [isUnlocked]);
+
+  const handleUnlockPanel = async (e: FormEvent) => {
+    e.preventDefault();
+    const cleaned = pinInput.trim();
+    if (!/^\d{4,8}$/.test(cleaned)) {
+      setPinError('Digite um PIN numérico de 4 a 8 dígitos.');
+      return;
+    }
+
+    setIsUnlocking(true);
+    setPinError(null);
+    try {
+      const res = await fetch('/api/broker/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: cleaned }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        token?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.token) {
+        setPinError(data.error || 'PIN incorreto. Tente novamente.');
+        return;
+      }
+      setBrokerSessionToken(data.token);
+      setPinConfiguredOnServer(true);
+      setPinInput('');
+    } catch {
+      setPinError('Não foi possível validar o PIN agora. Tente novamente.');
+    } finally {
+      setIsUnlocking(false);
+    }
+  };
+
+  const handleLockPanel = () => {
+    const token = brokerSessionToken;
+    setBrokerSessionToken(null);
+    setViewingPhotosVehicleId(null);
+    setPlateEditorTarget(null);
+    setViewingPhotoFullscreen(null);
+    if (token) {
+      fetch('/api/broker/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {
+        // Ignore logout network error
+      });
+    }
+  };
 
   const startEditingCommission = (v: Vehicle) => {
     setEditingVehicleId(v.id);
@@ -189,6 +419,7 @@ export function BrokerPanelView({
     setEditListingPrice(String(calculateListingPrice(v)));
     setEditCommissionType(v.commissionType);
     setEditCommissionValue(String(v.commissionValue));
+    setEditLicensePlate(v.licensePlate || '');
   };
 
   const saveCommissionEdit = (id: string) => {
@@ -200,7 +431,8 @@ export function BrokerPanelView({
       editCommissionType,
       Math.max(0, Number(editCommissionValue) || 0),
       fipe,
-      listing
+      listing,
+      editLicensePlate
     );
     setEditingVehicleId(null);
   };
@@ -235,9 +467,644 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
     }
   };
 
-  const openAdGeneratorFor = (vehicleId: string) => {
+  const openAdGeneratorFor = (vehicleId: string, channel: AdChannel = 'marketplace') => {
     setAdStudioVehicleId(vehicleId);
+    setAdStudioChannel(channel);
     setActiveTab('anuncios');
+  };
+
+  const runStockFileImport = async (file: File, replaceExistingPhotos: boolean) => {
+    setIsImportingStock(true);
+    setImportNotice(null);
+    setImportProgress({ phase: 'reading', currentVehicle: 0, totalVehicles: 0 });
+
+    try {
+      const existingIds = new Set(vehicles.map((v) => v.id));
+      const parsed = await parseCleanDealerStockFile({
+        file,
+        existingIds,
+        profile,
+        includeExistingForPhotoRefresh: replaceExistingPhotos,
+        onProgress: (progress) => setImportProgress(progress),
+      });
+
+      if (parsed.vehicles.length === 0) {
+        if (parsed.skippedDuplicates > 0) {
+          setImportNotice({
+            tone: 'info',
+            message: `Nenhum veículo novo adicionado: todos os ${parsed.skippedDuplicates} veículo(s) do arquivo já existem no estoque. Use "Atualizar fotos em HD (.zip)" para melhorar as fotos deles.`,
+          });
+        } else {
+          setImportNotice({
+            tone: 'error',
+            message: 'Nenhum veículo válido foi encontrado no arquivo selecionado.',
+          });
+        }
+        return;
+      }
+
+      const saved = await onImportVehicles(parsed.vehicles, {
+        replacePhotosOnExisting: replaceExistingPhotos,
+      });
+      setActiveTab('estoque');
+
+      const totalDuplicates = parsed.skippedDuplicates + saved.skippedDuplicates;
+      const details: string[] = [];
+      if (saved.updatedPhotosCount && saved.updatedPhotosCount > 0) {
+        details.push(`${saved.updatedPhotosCount} veículo(s) com fotos atualizadas em HD`);
+      }
+      if (totalDuplicates > 0) {
+        details.push(`${totalDuplicates} ID(s) duplicado(s) ignorado(s)`);
+      }
+      if (parsed.missingPhotosCount > 0) {
+        details.push(`${parsed.missingPhotosCount} caminho(s) de foto não encontrado(s)`);
+      }
+
+      const summary = replaceExistingPhotos
+        ? `${saved.updatedPhotosCount ?? 0} veículo(s) atualizado(s) com fotos em alta qualidade${
+            saved.addedCount > 0 ? ` e ${saved.addedCount} novo(s) importado(s)` : ''
+          }`
+        : `${saved.addedCount} veículo(s) importado(s) e salvo(s) no estoque (${parsed.formatDetected})`;
+
+      setImportNotice({
+        tone: 'success',
+        message: `${summary}${details.length > 0 && !replaceExistingPhotos ? ` · ${details.join(' · ')}` : ''}.`,
+      });
+    } catch (err) {
+      setImportNotice({
+        tone: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível importar o arquivo selecionado.',
+      });
+    } finally {
+      setIsImportingStock(false);
+      setImportProgress(null);
+    }
+  };
+
+  const handleStockFileImport = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await runStockFileImport(file, false);
+  };
+
+  const handleStockPhotoRefresh = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await runStockFileImport(file, true);
+  };
+
+  const handleBatchStampImportedPlates = async (onlyUnstamped = true) => {
+    const targets = onlyUnstamped && vehiclesNeedingPlateStamp.length > 0
+      ? vehiclesNeedingPlateStamp
+      : customDataVehicles;
+    if (targets.length === 0 || isBatchStampingPlates) return;
+
+    setIsBatchStampingPlates(true);
+    setImportNotice(null);
+    let updatedVehiclesCount = 0;
+    let stampedPhotosCount = 0;
+    let rateLimitMessage: string | null = null;
+
+    try {
+      for (let vIdx = 0; vIdx < targets.length; vIdx++) {
+        const v = targets[vIdx];
+        const title = `${v.brand} ${v.model} ${v.year}`.trim();
+        setBatchStampProgress({ done: vIdx, total: targets.length, currentTitle: title });
+
+        const basePhotos: VehiclePhoto[] =
+          v.photos && v.photos.length > 0
+            ? [...v.photos]
+            : v.imageUrl
+              ? [{ slotId: 'capa-importada', label: 'Foto Principal (Capa)', dataUrl: v.imageUrl }]
+              : [];
+
+        if (basePhotos.length === 0) continue;
+
+        const dataIndices: number[] = [];
+        basePhotos.forEach((p, idx) => {
+          const src = p.originalDataUrl || p.dataUrl;
+          if (src.startsWith('data:image/')) {
+            dataIndices.push(idx);
+          }
+        });
+        if (dataIndices.length === 0) continue;
+
+        const batch = await autoProtectPhotosBatch(
+          dataIndices.map((idx) => ({
+            sourceUrl: basePhotos[idx].originalDataUrl || basePhotos[idx].dataUrl,
+            label: basePhotos[idx].label,
+          })),
+          profile.whatsappNumber,
+          'Daniel'
+        );
+
+        let changedAny = false;
+        dataIndices.forEach((origIdx, resIdx) => {
+          const res = batch.results[resIdx];
+          if (res && (res.plateCount > 0 || res.contactCount > 0)) {
+            const sourceUrl = basePhotos[origIdx].originalDataUrl || basePhotos[origIdx].dataUrl;
+            basePhotos[origIdx] = {
+              ...basePhotos[origIdx],
+              dataUrl: res.publicDataUrl,
+              originalDataUrl: res.originalDataUrl || sourceUrl,
+            };
+            stampedPhotosCount += 1;
+            changedAny = true;
+          }
+        });
+
+        if (changedAny) {
+          onUpdateVehiclePhotos(v.id, basePhotos);
+          updatedVehiclesCount += 1;
+        }
+
+        if (batch.rateLimited) {
+          const waitSec = batch.retryAfterSeconds ?? 45;
+          rateLimitMessage = `Limite temporário da API atingido após atualizar ${updatedVehiclesCount} veículo(s). Aguarde ${waitSec}s e clique novamente para continuar nos demais.`;
+          break;
+        }
+      }
+
+      setBatchStampProgress({
+        done: targets.length,
+        total: targets.length,
+        currentTitle: 'Concluído',
+      });
+
+      if (rateLimitMessage) {
+        setImportNotice({
+          tone: 'info',
+          message: rateLimitMessage,
+        });
+      } else {
+        setImportNotice({
+          tone: updatedVehiclesCount > 0 ? 'success' : 'info',
+          message:
+            updatedVehiclesCount > 0
+              ? `Placa Daniel (66 99680 9480) aplicada em ${stampedPhotosCount} foto(s) de ${updatedVehiclesCount} veículo(s). Se algum ângulo específico precisar ajuste, toque em "Fotos" e "Editar proteção".`
+              : 'Nenhuma nova placa detectada automaticamente. Você pode marcar manualmente qualquer foto abrindo "Fotos" > "Ocultar placa/tel".',
+        });
+      }
+    } finally {
+      setIsBatchStampingPlates(false);
+      setBatchStampProgress(null);
+    }
+  };
+
+  const getVehiclePhotosList = (vehicle: Vehicle): VehiclePhoto[] => {
+    if (vehicle.photos && vehicle.photos.length > 0) {
+      return vehicle.photos;
+    }
+    if (vehicle.imageUrl) {
+      return [{ slotId: 'capa-importada', label: 'Foto Principal (Capa)', dataUrl: vehicle.imageUrl }];
+    }
+    return [];
+  };
+
+  const handleStampSingleVehiclePlates = async (vehicleId: string) => {
+    const target = vehicles.find((v) => v.id === vehicleId);
+    if (!target || isStampingModalVehicle || stampingRowVehicleId) return;
+    const basePhotos = getVehiclePhotosList(target);
+    if (basePhotos.length === 0) return;
+
+    setIsStampingModalVehicle(true);
+    setStampingRowVehicleId(vehicleId);
+    setModalStampStatus('Detectando placas e aplicando Daniel (66 99680 9480)...');
+    try {
+      const updated = [...basePhotos];
+      const batch = await autoProtectPhotosBatch(
+        updated.map((p) => ({
+          sourceUrl: p.originalDataUrl || p.dataUrl,
+          label: p.label,
+        })),
+        profile.whatsappNumber,
+        'Daniel'
+      );
+
+      let stamped = 0;
+      batch.results.forEach((res, idx) => {
+        if (res.plateCount > 0 || res.contactCount > 0) {
+          const sourceUrl = updated[idx].originalDataUrl || updated[idx].dataUrl;
+          updated[idx] = {
+            ...updated[idx],
+            dataUrl: res.publicDataUrl,
+            originalDataUrl: res.originalDataUrl || sourceUrl,
+          };
+          stamped += 1;
+        }
+      });
+
+      const title = `${target.brand} ${target.model} ${target.year}`.trim();
+      if (stamped > 0) {
+        onUpdateVehiclePhotos(target.id, updated);
+        setPhotoPrivacyView('public');
+        const msg = `Placa Daniel aplicada em ${stamped} foto(s) de ${title}.`;
+        setModalStampStatus(msg);
+        setImportNotice({ tone: 'success', message: msg });
+      } else if (batch.rateLimited) {
+        const msg =
+          batch.error || 'Limite temporário da API atingido. Aguarde ~45s e tente novamente ou marque manualmente.';
+        setModalStampStatus(msg);
+        setImportNotice({ tone: 'info', message: msg });
+      } else {
+        const msg = `Nenhuma placa nova detectada automaticamente em ${title}. Clique em "Placa" na foto para marcar manualmente.`;
+        setModalStampStatus(msg);
+        setImportNotice({ tone: 'info', message: msg });
+      }
+    } finally {
+      setIsStampingModalVehicle(false);
+      setStampingRowVehicleId(null);
+    }
+  };
+
+  const compressSelectedFiles = async (
+    files: File[],
+    makeSlotMeta: (validIndex: number) => { slotId: string; label: string },
+    quality = 0.88
+  ): Promise<{ photos: VehiclePhoto[]; failedCount: number }> => {
+    const settled = await Promise.allSettled(
+      files.map((file) => compressImageFile(file, 1440, quality))
+    );
+    const photos: VehiclePhoto[] = [];
+    let failedCount = 0;
+    settled.forEach((result) => {
+      if (result.status === 'fulfilled') {
+        const meta = makeSlotMeta(photos.length);
+        photos.push({
+          slotId: meta.slotId,
+          label: meta.label,
+          dataUrl: result.value,
+        });
+      } else {
+        failedCount += 1;
+      }
+    });
+    return { photos, failedCount };
+  };
+
+  const applyProtectedResultsToSlots = (
+    vehicleId: string,
+    prepared: VehiclePhoto[],
+    batchResults: Array<{ plateCount: number; contactCount: number; publicDataUrl: string; originalDataUrl?: string }>
+  ): number => {
+    let stamped = 0;
+    const protectedBySlot = new Map<string, VehiclePhoto>();
+    prepared.forEach((photo, idx) => {
+      const res = batchResults[idx];
+      if (res && (res.plateCount > 0 || res.contactCount > 0)) {
+        stamped += 1;
+        protectedBySlot.set(photo.slotId, {
+          ...photo,
+          dataUrl: res.publicDataUrl,
+          originalDataUrl: res.originalDataUrl || photo.dataUrl,
+        });
+      }
+    });
+
+    if (stamped > 0) {
+      const latestVehicle = vehiclesRef.current.find((v) => v.id === vehicleId);
+      if (latestVehicle) {
+        const latestPhotos = getVehiclePhotosList(latestVehicle);
+        const updatedPhotos = latestPhotos.map(
+          (p) => protectedBySlot.get(p.slotId) ?? p
+        );
+        onUpdateVehiclePhotos(vehicleId, updatedPhotos);
+      }
+    }
+    return stamped;
+  };
+
+  const handleReplaceAllModalPhotos = async (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (!viewingPhotosVehicle || files.length === 0 || isReplacingModalPhotos) return;
+
+    const targetId = viewingPhotosVehicle.id;
+    const batchFiles = files.slice(0, 12);
+    setIsReplacingModalPhotos(true);
+    setModalStampStatus(`Carregando ${batchFiles.length} foto(s) em HD...`);
+
+    try {
+      const { photos: prepared, failedCount } = await compressSelectedFiles(
+        batchFiles,
+        (idx) => ({
+          slotId: idx === 0 ? 'capa-importada' : `foto-${String(idx + 1).padStart(2, '0')}`,
+          label: idx === 0 ? 'Foto Principal (Capa)' : `Foto ${idx + 1}`,
+        }),
+        0.88
+      );
+
+      if (prepared.length === 0) {
+        setModalStampStatus('Não foi possível ler as imagens selecionadas. Tente JPG, PNG, WEBP ou HEIC.');
+        return;
+      }
+
+      // Show photos immediately on card, modal & storefront
+      onUpdateVehiclePhotos(targetId, prepared);
+      setSelectedCardPhotoIdx((prev) => ({ ...prev, [targetId]: 0 }));
+      setPhotoPrivacyView('public');
+      setModalStampStatus(
+        `${prepared.length} foto(s) carregada(s)! Aplicando placa Daniel (${profile.whatsappNumber})...`
+      );
+
+      const batch = await autoProtectPhotosBatch(
+        prepared.map((p) => ({ sourceUrl: p.dataUrl, label: p.label })),
+        profile.whatsappNumber,
+        'Daniel'
+      );
+
+      const stamped = applyProtectedResultsToSlots(targetId, prepared, batch.results);
+      const warnFailed = failedCount > 0 ? ` (${failedCount} arquivo(s) ignorado(s) por formato inválido)` : '';
+
+      if (batch.rateLimited) {
+        setModalStampStatus(
+          `${prepared.length} foto(s) substituída(s) em HD (${stamped} com placa Daniel). Limite temporário da API atingido para o restante — aguarde ~45s e clique em "Aplicar placa Daniel" ou use "Editar".${warnFailed}`
+        );
+      } else {
+        setModalStampStatus(
+          `${prepared.length} foto(s) substituída(s) em HD e ${stamped} placa(s) coberta(s) automaticamente com Daniel (${profile.whatsappNumber}).${warnFailed}`
+        );
+      }
+    } catch {
+      setModalStampStatus('Não foi possível ler alguma imagem selecionada. Tente JPG, PNG ou HEIC.');
+    } finally {
+      setIsReplacingModalPhotos(false);
+    }
+  };
+
+  const handleReplaceSinglePhoto = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const target = replacingSingleTargetRef.current;
+    e.target.value = '';
+    replacingSingleTargetRef.current = null;
+    if (!target || !file || replacingSinglePhotoKey) return;
+
+    const targetVehicle = vehiclesRef.current.find((v) => v.id === target.vehicleId);
+    if (!targetVehicle) return;
+
+    const currentPhotos = getVehiclePhotosList(targetVehicle);
+    const targetIndex = currentPhotos.findIndex((p) => p.slotId === target.slotId);
+    if (targetIndex === -1) return;
+
+    const opKey = `${target.vehicleId}::${target.slotId}`;
+    setReplacingSinglePhotoKey(opKey);
+    setIsReplacingModalPhotos(true);
+    setModalStampStatus('Carregando nova foto em HD...');
+
+    try {
+      const hdDataUrl = await compressImageFile(file, 1440, 0.88);
+      const immediatePhoto: VehiclePhoto = {
+        ...currentPhotos[targetIndex],
+        dataUrl: hdDataUrl,
+        originalDataUrl: undefined,
+      };
+      const immediateList = currentPhotos.map((p, idx) =>
+        idx === targetIndex ? immediatePhoto : p
+      );
+
+      // Update immediately so the user sees the new image without waiting for the API
+      onUpdateVehiclePhotos(targetVehicle.id, immediateList);
+      setPhotoPrivacyView('public');
+      setModalStampStatus('Foto carregada! Verificando placa para aplicar Daniel...');
+
+      const batch = await autoProtectPhotosBatch(
+        [{ sourceUrl: hdDataUrl, label: immediatePhoto.label || 'Foto Principal (Capa)' }],
+        profile.whatsappNumber,
+        'Daniel'
+      );
+      const res = batch.results[0];
+      const hasPlateOrContact = Boolean(res && (res.plateCount > 0 || res.contactCount > 0));
+
+      if (hasPlateOrContact && res) {
+        applyProtectedResultsToSlots(targetVehicle.id, [immediatePhoto], [res]);
+      }
+
+      const vehicleTitle = `${targetVehicle.brand} ${targetVehicle.model} ${targetVehicle.year}`.trim();
+      if (hasPlateOrContact) {
+        const msg = `${vehicleTitle}: foto ${targetIndex + 1} substituída em HD com placa Daniel aplicada automaticamente.`;
+        setModalStampStatus(msg);
+        setImportNotice({ tone: 'success', message: msg });
+      } else if (batch.rateLimited) {
+        const msg = `${vehicleTitle}: foto ${targetIndex + 1} substituída em HD. Limite temporário da API atingido para a placa — use "Placa" para marcar ou aguarde ~45s.`;
+        setModalStampStatus(msg);
+        setImportNotice({ tone: 'info', message: msg });
+      } else {
+        const msg = `${vehicleTitle}: foto ${targetIndex + 1} substituída em HD (nenhuma placa visível detectada nesta imagem).`;
+        setModalStampStatus(msg);
+        setImportNotice({ tone: 'success', message: msg });
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível carregar a nova imagem selecionada.';
+      setModalStampStatus(msg);
+      setImportNotice({ tone: 'error', message: msg });
+    } finally {
+      setReplacingSinglePhotoKey(null);
+      setIsReplacingModalPhotos(false);
+    }
+  };
+
+  const handleAddPhotosToVehicle = async (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    const targetVehicleId = addingPhotosVehicleIdRef.current;
+    e.target.value = '';
+    addingPhotosVehicleIdRef.current = null;
+    if (!targetVehicleId || files.length === 0 || replacingRowVehicleId) return;
+
+    const targetVehicle = vehiclesRef.current.find((v) => v.id === targetVehicleId);
+    if (!targetVehicle) return;
+
+    const existingPhotos = getVehiclePhotosList(targetVehicle);
+    const availableSlots = Math.max(0, 12 - existingPhotos.length);
+    const batchFiles = files.slice(0, availableSlots > 0 ? availableSlots : 4);
+
+    setReplacingRowVehicleId(targetVehicleId);
+    setRowPhotoActionMode('add');
+    setIsReplacingModalPhotos(true);
+    setModalStampStatus(`Carregando ${batchFiles.length} foto(s) em HD...`);
+
+    try {
+      const startNum = existingPhotos.length;
+      const stampBase = Date.now();
+      const { photos: prepared, failedCount } = await compressSelectedFiles(
+        batchFiles,
+        (idx) => {
+          const photoIndex = startNum + idx;
+          return {
+            slotId:
+              photoIndex === 0 && existingPhotos.length === 0
+                ? 'capa-importada'
+                : `foto-${stampBase}-${idx}`,
+            label:
+              photoIndex === 0 && existingPhotos.length === 0
+                ? 'Foto Principal (Capa)'
+                : `Foto ${photoIndex + 1}`,
+          };
+        },
+        0.88
+      );
+
+      if (prepared.length === 0) {
+        const msg =
+          'Não foi possível ler as imagens selecionadas. Use JPG, PNG, WEBP ou foto HEIC do iPhone.';
+        setModalStampStatus(msg);
+        setImportNotice({ tone: 'error', message: msg });
+        return;
+      }
+
+      // Show photos immediately so the user never sees "Aguardando fotos" while plates are stamped
+      const mergedImmediate = [...existingPhotos, ...prepared];
+      onUpdateVehiclePhotos(targetVehicle.id, mergedImmediate);
+      setSelectedCardPhotoIdx((prev) => ({
+        ...prev,
+        [targetVehicle.id]: Math.max(0, existingPhotos.length),
+      }));
+      setModalStampStatus(
+        `${prepared.length} foto(s) carregada(s)! Aplicando proteção Daniel...`
+      );
+
+      const batch = await autoProtectPhotosBatch(
+        prepared.map((p) => ({ sourceUrl: p.dataUrl, label: p.label })),
+        profile.whatsappNumber,
+        'Daniel'
+      );
+
+      const stamped = applyProtectedResultsToSlots(targetVehicle.id, prepared, batch.results);
+      const vehicleTitle = `${targetVehicle.brand} ${targetVehicle.model} ${targetVehicle.year}`.trim();
+      const warnFailed = failedCount > 0 ? ` · ${failedCount} arquivo(s) inválido(s) ignorado(s)` : '';
+      const msg = `${vehicleTitle}: +${prepared.length} foto(s) adicionada(s) em HD (${stamped} placa(s) coberta(s) com Daniel)${warnFailed}.`;
+      setModalStampStatus(msg);
+      setImportNotice({ tone: failedCount > 0 ? 'info' : 'success', message: msg });
+    } catch {
+      const msg = 'Não foi possível ler alguma imagem selecionada. Tente JPG, PNG ou HEIC.';
+      setModalStampStatus(msg);
+      setImportNotice({ tone: 'error', message: msg });
+    } finally {
+      setReplacingRowVehicleId(null);
+      setRowPhotoActionMode(null);
+      setIsReplacingModalPhotos(false);
+    }
+  };
+
+  const handleDeleteSinglePhoto = (vehicleId: string, slotId: string) => {
+    const targetVehicle = vehicles.find((v) => v.id === vehicleId);
+    if (!targetVehicle) return;
+    const currentPhotos = getVehiclePhotosList(targetVehicle);
+    const nextPhotos = currentPhotos.filter((p) => p.slotId !== slotId);
+    onUpdateVehiclePhotos(vehicleId, nextPhotos);
+    setConfirmDeletePhotoKey(null);
+    setSelectedCardPhotoIdx((prev) => {
+      const currentIdx = prev[vehicleId] ?? 0;
+      const nextIdx = nextPhotos.length === 0 ? 0 : Math.min(currentIdx, nextPhotos.length - 1);
+      return { ...prev, [vehicleId]: nextIdx };
+    });
+    if (viewingPhotoFullscreen?.vehicleId === vehicleId) {
+      if (nextPhotos.length === 0) {
+        setViewingPhotoFullscreen(null);
+      } else {
+        setViewingPhotoFullscreen((prev) =>
+          prev
+            ? { vehicleId, index: Math.min(prev.index, nextPhotos.length - 1) }
+            : null
+        );
+      }
+    }
+    setModalStampStatus('Foto removida sem alterar as demais imagens.');
+  };
+
+  const handleSetCoverPhoto = (vehicleId: string, slotId: string) => {
+    const targetVehicle = vehicles.find((v) => v.id === vehicleId);
+    if (!targetVehicle) return;
+    const currentPhotos = getVehiclePhotosList(targetVehicle);
+    const idx = currentPhotos.findIndex((p) => p.slotId === slotId);
+    if (idx <= 0) return;
+    const next = [...currentPhotos];
+    const [chosen] = next.splice(idx, 1);
+    const reordered = [chosen, ...next];
+    onUpdateVehiclePhotos(vehicleId, reordered);
+    setSelectedCardPhotoIdx((prev) => ({ ...prev, [vehicleId]: 0 }));
+    setModalStampStatus('Foto definida como capa principal do anúncio.');
+  };
+
+  const handleReplaceRowVehiclePhotos = async (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    const targetVehicleId = replacingRowVehicleIdRef.current;
+    e.target.value = '';
+    replacingRowVehicleIdRef.current = null;
+    if (!targetVehicleId || files.length === 0 || replacingRowVehicleId) return;
+
+    const targetVehicle = vehiclesRef.current.find((v) => v.id === targetVehicleId);
+    if (!targetVehicle) return;
+
+    const batchFiles = files.slice(0, 12);
+    setReplacingRowVehicleId(targetVehicleId);
+    setRowPhotoActionMode('replace');
+    setConfirmDeletePhotoKey(null);
+    setImportNotice(null);
+
+    const vehicleTitle = `${targetVehicle.brand} ${targetVehicle.model} ${targetVehicle.year}`.trim();
+
+    try {
+      const { photos: prepared, failedCount } = await compressSelectedFiles(
+        batchFiles,
+        (idx) => ({
+          slotId: idx === 0 ? 'capa-importada' : `foto-${String(idx + 1).padStart(2, '0')}`,
+          label: idx === 0 ? 'Foto Principal (Capa)' : `Foto ${idx + 1}`,
+        }),
+        0.88
+      );
+
+      if (prepared.length === 0) {
+        setImportNotice({
+          tone: 'error',
+          message: 'Não foi possível ler as imagens selecionadas. Tente JPG, PNG, WEBP ou HEIC.',
+        });
+        return;
+      }
+
+      onUpdateVehiclePhotos(targetVehicle.id, prepared);
+      setSelectedCardPhotoIdx((prev) => ({ ...prev, [targetVehicle.id]: 0 }));
+      setImportNotice({
+        tone: 'info',
+        message: `${vehicleTitle}: ${prepared.length} foto(s) carregada(s) em HD! Aplicando placa Daniel (${profile.whatsappNumber})...`,
+      });
+
+      const batch = await autoProtectPhotosBatch(
+        prepared.map((p) => ({ sourceUrl: p.dataUrl, label: p.label })),
+        profile.whatsappNumber,
+        'Daniel'
+      );
+
+      const stamped = applyProtectedResultsToSlots(targetVehicle.id, prepared, batch.results);
+      const warnFailed = failedCount > 0 ? ` · ${failedCount} arquivo(s) ignorado(s)` : '';
+
+      if (batch.rateLimited) {
+        setImportNotice({
+          tone: 'info',
+          message: `${vehicleTitle}: ${prepared.length} foto(s) substituída(s) em HD (${stamped} placa(s) coberta(s) com Daniel). Limite temporário da API atingido para o restante — aguarde ~45s e clique em "Daniel" no cartão.${warnFailed}`,
+        });
+      } else {
+        setImportNotice({
+          tone: 'success',
+          message: `${vehicleTitle}: todas as ${prepared.length} foto(s) substituída(s) em HD e ${stamped} placa(s) coberta(s) automaticamente com Daniel (${profile.whatsappNumber}).${warnFailed}`,
+        });
+      }
+    } catch {
+      setImportNotice({
+        tone: 'error',
+        message: 'Não foi possível ler alguma imagem selecionada. Tente JPG, PNG, WEBP ou HEIC.',
+      });
+    } finally {
+      setReplacingRowVehicleId(null);
+      setRowPhotoActionMode(null);
+    }
   };
 
   const handleSaveSettings = (e: FormEvent) => {
@@ -249,45 +1116,204 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
   const parsedNewFipe = Math.max(0, Number(newFipePrice) || 0);
   const parsedNewListing = Math.max(0, Number(newListingPrice) || 0);
 
+  const handleQuickPhotosSelect = async (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    const remaining = Math.max(0, 10 - newPhotos.length);
+    const batch = files.slice(0, remaining);
+    if (batch.length === 0) return;
+
+    setIsOptimizingQuickPhotos(true);
+    setQuickAddStatus(`Carregando ${batch.length} foto${batch.length > 1 ? 's' : ''}...`);
+    try {
+      const startIndex = newPhotos.length;
+      const stampBase = Date.now();
+      const { photos: compressed, failedCount } = await compressSelectedFiles(
+        batch,
+        (idx) => ({
+          slotId: `quick-${stampBase}-${idx}`,
+          label: startIndex === 0 && idx === 0 ? 'Foto Principal (Capa)' : `Foto ${startIndex + idx + 1}`,
+        }),
+        0.86
+      );
+      if (compressed.length > 0) {
+        setNewPhotos((prev) => [...prev, ...compressed]);
+      }
+      if (compressed.length === 0) {
+        setQuickAddStatus('Não foi possível ler as imagens selecionadas. Use JPG, PNG, WEBP ou HEIC.');
+      } else if (failedCount > 0) {
+        setQuickAddStatus(
+          `${compressed.length} foto(s) pronta(s) (${failedCount} ignorada(s) por formato inválido).`
+        );
+      } else {
+        setQuickAddStatus(`${compressed.length} foto${compressed.length > 1 ? 's' : ''} pronta${compressed.length > 1 ? 's' : ''}.`);
+      }
+    } catch {
+      setQuickAddStatus('Não foi possível ler alguma imagem. Tente JPG, PNG ou HEIC.');
+    } finally {
+      setIsOptimizingQuickPhotos(false);
+    }
+  };
+
+  const handleQuickAutoFill = async () => {
+    if (newPhotos.length === 0 || isAnalyzingPhotos) return;
+    setIsAnalyzingPhotos(true);
+    setQuickAddStatus('Lendo marca, modelo, km e equipamentos das fotos...');
+    try {
+      const hintParts = [newBrand, newModel, newVersion, newDescription].filter(Boolean).join(' ');
+      const result = await quickAnalyzeVehiclePhotos(
+        newPhotos.map((p) => p.originalDataUrl || p.dataUrl),
+        hintParts || undefined
+      );
+      if (result.error) {
+        setQuickAddStatus(result.error);
+        return;
+      }
+      if (result.brand) setNewBrand(result.brand);
+      if (result.model) setNewModel(result.model);
+      if (result.version) setNewVersion(result.version);
+      if (result.year && result.year >= 1980 && result.year <= 2030) {
+        setNewYear(String(result.year));
+      }
+      if (typeof result.mileage === 'number' && result.mileage > 0) {
+        setNewKm(String(result.mileage));
+      }
+      if (result.color) setNewColor(result.color);
+      if (
+        result.transmission === 'Automático' ||
+        result.transmission === 'CVT' ||
+        result.transmission === 'Manual'
+      ) {
+        setNewTransmission(result.transmission);
+      }
+      if (
+        result.fuel === 'Flex' ||
+        result.fuel === 'Gasolina' ||
+        result.fuel === 'Híbrido' ||
+        result.fuel === 'Diesel'
+      ) {
+        setNewFuel(result.fuel);
+      }
+      if (
+        result.bodyType === 'SUV' ||
+        result.bodyType === 'Sedan' ||
+        result.bodyType === 'Hatch' ||
+        result.bodyType === 'Picape' ||
+        result.bodyType === 'Caminhão' ||
+        result.bodyType === 'Moto'
+      ) {
+        setNewBody(result.bodyType);
+      }
+      if (result.licensePlate) {
+        setNewLicensePlate(result.licensePlate.toUpperCase());
+      }
+      if (Array.isArray(result.highlights) && result.highlights.length > 0) {
+        setNewDescription(result.highlights.join('\n'));
+      }
+      setQuickAddStatus('Ficha preenchida! Confira o valor e clique em Publicar.');
+    } finally {
+      setIsAnalyzingPhotos(false);
+    }
+  };
+
+  const handleQuickProtectAllPlates = async () => {
+    if (newPhotos.length === 0 || isProtectingPhotos) return;
+    setIsProtectingPhotos(true);
+    setQuickAddStatus(`Protegendo placas com contato Daniel (${newPhotos.length} fotos)...`);
+    try {
+      const batch = await autoProtectPhotosBatch(
+        newPhotos.map((p) => ({
+          sourceUrl: p.originalDataUrl || p.dataUrl,
+          label: p.label,
+        })),
+        profile.whatsappNumber,
+        'Daniel'
+      );
+
+      const updated = newPhotos.map((photo, idx) => {
+        const res = batch.results[idx];
+        if (!res || (res.plateCount === 0 && res.contactCount === 0)) {
+          return photo;
+        }
+        return {
+          ...photo,
+          dataUrl: res.publicDataUrl,
+          originalDataUrl: res.originalDataUrl || photo.originalDataUrl,
+        };
+      });
+      setNewPhotos(updated);
+
+      if (batch.rateLimited) {
+        setQuickAddStatus(
+          batch.error || 'Limite temporário da API atingido. Aguarde ~45s e tente novamente.'
+        );
+      } else {
+        setQuickAddStatus('Placas protegidas! Originais guardadas no painel do corretor.');
+      }
+    } finally {
+      setIsProtectingPhotos(false);
+    }
+  };
+
+  const handleSetQuickCover = (index: number) => {
+    if (index === 0) return;
+    setNewPhotos((prev) => {
+      const next = [...prev];
+      const [chosen] = next.splice(index, 1);
+      return [chosen, ...next].map((p, i) => ({
+        ...p,
+        label: i === 0 ? 'Foto Principal (Capa)' : `Foto ${i + 1}`,
+      }));
+    });
+  };
+
+  const handleRemoveQuickPhoto = (slotId: string) => {
+    setNewPhotos((prev) => prev.filter((p) => p.slotId !== slotId));
+  };
+
   const handleManualCarSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (
-      !newBrand.trim() ||
-      !newModel.trim() ||
-      !newOwnerName.trim() ||
-      parsedNewFipe <= 0 ||
-      parsedNewListing <= 0
-    ) {
+    if (!newBrand.trim() || !newModel.trim()) {
       return;
     }
 
     const acceptsTradeIn = newNegotiationPref === 'troca_moto_carro';
     const parsedTradeMax = acceptsTradeIn ? Math.max(0, Number(newTradeInMax) || 0) : undefined;
+    const customHighlights = newDescription
+      .split('\n')
+      .map((line) => line.replace(/^[-•*]\s*/, '').trim())
+      .filter(Boolean);
 
     onAddVehicleManually({
       brand: newBrand.trim(),
       model: newModel.trim(),
       version: newVersion.trim() || 'Completo',
-      year: Number(newYear) || 2022,
-      mileage: Number(newKm) || 40000,
-      transmission: 'Automático',
-      fuel: 'Flex',
-      color: 'A confirmar',
+      year: Number(newYear) || new Date().getFullYear(),
+      mileage: Math.max(0, Number(newKm) || 0),
+      transmission: newTransmission,
+      fuel: newFuel,
+      color: newColor.trim() || 'A confirmar',
       bodyType: newBody,
       city: profile.city,
-      highlights: [
-        'Veículo particular captado pelo corretor',
-        'Disponível para financiamento bancário em até 60x',
-        'Agendamento de visita acompanhado',
-      ],
-      imageUrl: '',
-      ownerName: newOwnerName.trim(),
-      ownerPhone: newOwnerPhone.trim() || '(63) 99999-0000',
+      licensePlate: newLicensePlate.trim().toUpperCase() || undefined,
+      highlights:
+        customHighlights.length > 0
+          ? customHighlights
+          : [
+              'Veículo disponível na vitrine Classificados Paraíso-TO',
+              'Consulte condições de financiamento em até 60x',
+            ],
+      imageUrl: newPhotos[0]?.dataUrl || '',
+      photos: newPhotos.length > 0 ? newPhotos : undefined,
+      ownerName: newOwnerName.trim() || 'Estoque Classificados Paraíso-TO',
+      ownerPhone: newOwnerPhone.trim() || profile.whatsappNumber,
       fipePrice: parsedNewFipe,
       listingPrice: parsedNewListing,
       commissionType: newCommType,
       commissionValue: Number(newCommVal) || 0,
-      hasInspection: true,
+      hasInspection: newHasInspection,
       acceptsTradeIn,
       negotiationPreference: newNegotiationPref,
       tradeInAcceptedTypes: acceptsTradeIn ? newTradeInTypes : undefined,
@@ -297,10 +1323,80 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
     setNewBrand('');
     setNewModel('');
     setNewVersion('');
-    setNewOwnerName('');
-    setNewOwnerPhone('');
+    setNewKm('');
+    setNewColor('');
+    setNewLicensePlate('');
+    setNewDescription('');
+    setNewFipePrice('');
+    setNewListingPrice('');
+    setNewPhotos([]);
+    setQuickAddStatus(null);
+    setNewHasInspection(false);
     setAddCarOpen(false);
   };
+
+  if (!isUnlocked) {
+    return (
+      <div className="max-w-md mx-auto px-4 py-14 sm:py-20">
+        <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-xs space-y-6">
+          <div className="flex flex-col items-center text-center space-y-2.5">
+            <div className="w-12 h-12 rounded-xl bg-slate-950 text-white flex items-center justify-center">
+              <Lock className="w-5 h-5" />
+            </div>
+            <h1 className="font-display text-xl font-bold text-slate-950">
+              Área exclusiva do consultor
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              {pinConfiguredOnServer
+                ? 'Digite seu PIN de consultor para acessar placas originais, fichas de CPF, comissões e publicação automática no Instagram.'
+                : 'Primeiro acesso: escolha seu PIN numérico (ex: 9480) para proteger placas originais, fichas de CPF e a publicação automática no Instagram.'}
+            </p>
+          </div>
+
+          <form onSubmit={handleUnlockPanel} className="space-y-4">
+            <div>
+              <label htmlFor="broker-pin-input" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                {pinConfiguredOnServer ? 'PIN de acesso' : 'Definir PIN de acesso (4 a 8 dígitos)'}
+              </label>
+              <input
+                id="broker-pin-input"
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={8}
+                value={pinInput}
+                onChange={(e) => {
+                  setPinInput(e.target.value.replace(/\D/g, ''));
+                  setPinError(null);
+                }}
+                placeholder="••••"
+                className="w-full px-4 py-3 text-center text-xl font-mono tracking-[0.5em] border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-700"
+              />
+              {pinError && (
+                <p className="text-xs font-medium text-red-700 mt-2 text-center">{pinError}</p>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={isUnlocking}
+              className="w-full py-3 text-sm font-semibold text-white bg-slate-950 hover:bg-slate-800 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
+            >
+              {isUnlocking
+                ? 'Validando...'
+                : pinConfiguredOnServer
+                  ? 'Entrar no painel'
+                  : 'Salvar PIN e entrar'}
+            </button>
+          </form>
+
+          <p className="text-[11px] text-slate-500 text-center leading-relaxed">
+            Clientes na vitrine veem apenas as fotos com placa oculta e não têm acesso a este painel.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-10 space-y-8">
@@ -317,6 +1413,14 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <button
             type="button"
+            onClick={handleLockPanel}
+            className="inline-flex items-center gap-1.5 px-3 py-2.5 sm:py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <Lock className="w-3.5 h-3.5" />
+            Bloquear painel
+          </button>
+          <button
+            type="button"
             onClick={() => {
               setSettingsDraft(profile);
               setSettingsOpen(true);
@@ -328,6 +1432,44 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           </button>
           <button
             type="button"
+            onClick={() => {
+              setAdStudioChannel('instagram');
+              setActiveTab('anuncios');
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 sm:py-2 text-xs font-bold text-white bg-gradient-to-r from-pink-600 via-rose-600 to-amber-500 hover:from-pink-700 hover:via-rose-700 hover:to-amber-600 rounded-lg transition-all whitespace-nowrap cursor-pointer shadow-xs"
+          >
+            <Instagram className="w-4 h-4" />
+            Postar no Instagram
+          </button>
+          <input
+            ref={stockImportInputRef}
+            type="file"
+            accept=".zip,.json,application/zip,application/x-zip-compressed,application/json"
+            onChange={handleStockFileImport}
+            className="hidden"
+          />
+          <button
+            type="button"
+            disabled={isImportingStock}
+            onClick={() => stockImportInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 sm:py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer shadow-xs"
+          >
+            {isImportingStock ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                {importProgress?.totalVehicles
+                  ? `Importando ${importProgress.currentVehicle}/${importProgress.totalVehicles}...`
+                  : 'Lendo pacote...'}
+              </>
+            ) : (
+              <>
+                <Upload className="w-4 h-4" />
+                Importar Estoque (.zip ou .json)
+              </>
+            )}
+          </button>
+          <button
+            type="button"
             onClick={() => setAddCarOpen(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2.5 sm:py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
           >
@@ -336,6 +1478,28 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           </button>
         </div>
       </div>
+
+      {importNotice && (
+        <div
+          className={`flex items-start justify-between gap-3 px-4 py-3 rounded-xl border text-xs leading-relaxed ${
+            importNotice.tone === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : importNotice.tone === 'error'
+                ? 'bg-red-50 border-red-200 text-red-900'
+                : 'bg-blue-50 border-blue-200 text-blue-900'
+          }`}
+        >
+          <p className="font-medium">{importNotice.message}</p>
+          <button
+            type="button"
+            onClick={() => setImportNotice(null)}
+            aria-label="Fechar aviso de importação"
+            className="p-0.5 rounded hover:bg-black/5 shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* 4-Column Financial & Pipeline Metrics Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -382,7 +1546,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
         {(
           [
             { id: 'estoque', label: `Estoque e Comissões (${vehicles.length})` },
-            { id: 'anuncios', label: 'Gerador de Anúncios' },
+            { id: 'anuncios', label: 'Instagram e Anúncios' },
             { id: 'captacao', label: `Captação de Particulares (${prospects.length})` },
             { id: 'leads', label: `Leads e Financiamentos (${leads.length})` },
           ] as { id: BrokerTab; label: string }[]
@@ -391,277 +1555,720 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
             key={tab.id}
             type="button"
             onClick={() => setActiveTab(tab.id)}
-            className={`px-4 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === tab.id
                 ? 'bg-white text-slate-950 shadow-xs'
                 : 'text-slate-600 hover:text-slate-950'
             }`}
           >
+            {tab.id === 'anuncios' && <Instagram className="w-3.5 h-3.5 text-pink-600" />}
             {tab.label}
           </button>
         ))}
       </div>
 
-      {/* TAB 1: INVENTORY & COMMISSIONS */}
+      {/* TAB 1: INVENTORY & COMMISSIONS (2-Column Card Grid + Selective Carros/Motos + Photo-by-Photo Swap) */}
       {activeTab === 'estoque' && (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h2 className="font-display text-lg font-bold text-slate-950">
-                Controle de veículos consignados e margens
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Sua comissão é calculada dentro do preço anunciado. Contatos dos donos ficam visíveis apenas aqui.
-              </p>
-            </div>
-            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-              {(
-                [
-                  { id: 'all', label: 'Todos' },
-                  { id: 'pending', label: 'Pendentes' },
-                  { id: 'published', label: 'Publicados' },
-                  { id: 'sold', label: 'Vendidos' },
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setInventoryFilter(f.id)}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                    inventoryFilter === f.id
-                      ? 'bg-white text-slate-950 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-950'
-                  }`}
+        <div className="space-y-5">
+          {/* Hidden shared inputs for photo-by-photo editing and adding */}
+          <input
+            ref={replaceSinglePhotoInputRef}
+            type="file"
+            accept="image/*,.heic,.heif,.jpg,.jpeg,.png,.webp"
+            onChange={handleReplaceSinglePhoto}
+            className="hidden"
+          />
+          <input
+            ref={addCardPhotosInputRef}
+            type="file"
+            accept="image/*,.heic,.heif,.jpg,.jpeg,.png,.webp"
+            multiple
+            onChange={handleAddPhotosToVehicle}
+            className="hidden"
+          />
+          <input
+            ref={replaceRowPhotosInputRef}
+            type="file"
+            accept="image/*,.heic,.heif,.jpg,.jpeg,.png,.webp"
+            multiple
+            onChange={handleReplaceRowVehiclePhotos}
+            className="hidden"
+          />
+
+          {/* Top Control Bar: Search + Selective Carros/Motos + Status + Batch Tools */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="relative flex-1 max-w-xl">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={inventorySearch}
+                  onChange={(e) => setInventorySearch(e.target.value)}
+                  placeholder="Buscar no estoque por modelo, marca, ano ou placa..."
+                  aria-label="Buscar veículo no estoque"
+                  className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-700"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Selective Vehicle Type Buttons: Todos / Carros / Motos */}
+                <div
+                  role="group"
+                  aria-label="Filtrar por tipo de veículo"
+                  className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200"
                 >
-                  {f.label}
-                </button>
-              ))}
+                  <button
+                    type="button"
+                    onClick={() => setVehicleTypeFilter('all')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                      vehicleTypeFilter === 'all'
+                        ? 'bg-slate-950 text-white shadow-xs'
+                        : 'text-slate-700 hover:text-slate-950'
+                    }`}
+                  >
+                    Todos ({vehicleTypeCounts.all})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVehicleTypeFilter('cars')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                      vehicleTypeFilter === 'cars'
+                        ? 'bg-blue-700 text-white shadow-xs'
+                        : 'text-slate-700 hover:text-slate-950'
+                    }`}
+                  >
+                    <Car className="w-3.5 h-3.5" />
+                    Carros ({vehicleTypeCounts.cars})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVehicleTypeFilter('motos')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                      vehicleTypeFilter === 'motos'
+                        ? 'bg-blue-700 text-white shadow-xs'
+                        : 'text-slate-700 hover:text-slate-950'
+                    }`}
+                  >
+                    <Bike className="w-3.5 h-3.5" />
+                    Motos ({vehicleTypeCounts.motos})
+                  </button>
+                </div>
+
+                {/* Status Filter */}
+                <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                  {(
+                    [
+                      { id: 'all', label: `Todos (${vehicles.length})` },
+                      { id: 'published', label: `Em estoque (${kpis.publishedCount})` },
+                      { id: 'pending', label: `Pendentes (${kpis.pendingCount})` },
+                      { id: 'sold', label: `Vendidos (${kpis.soldCount})` },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setInventoryFilter(f.id)}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                        inventoryFilter === f.id
+                          ? 'bg-white text-slate-950 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-950'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
+
+            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-slate-500">
+                Edite <strong>foto por foto</strong> nas miniaturas ou clique em <strong>Substituir todas as fotos</strong> no carro desejado para carregar tudo de uma vez em HD com placa Daniel.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {customDataVehicles.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={isBatchStampingPlates}
+                      onClick={() => handleBatchStampImportedPlates(vehiclesNeedingPlateStamp.length > 0)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-200 hover:bg-blue-100 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      {isBatchStampingPlates ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          {batchStampProgress
+                            ? `Aplicando ${batchStampProgress.done + 1}/${batchStampProgress.total}...`
+                            : 'Aplicando placas...'}
+                        </>
+                      ) : (
+                        <>
+                          <Shield className="w-3.5 h-3.5" />
+                          {vehiclesNeedingPlateStamp.length > 0
+                            ? `Aplicar Daniel nas pendentes (${vehiclesNeedingPlateStamp.length})`
+                            : 'Reaplicar Daniel nas placas'}
+                        </>
+                      )}
+                    </button>
+                    {vehiclesNeedingPlateStamp.length > 0 &&
+                      vehiclesNeedingPlateStamp.length < customDataVehicles.length && (
+                        <button
+                          type="button"
+                          disabled={isBatchStampingPlates}
+                          onClick={() => handleBatchStampImportedPlates(false)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          Reaplicar todas ({customDataVehicles.length})
+                        </button>
+                      )}
+                    <input
+                      ref={stockRefreshInputRef}
+                      type="file"
+                      accept=".zip,.json,application/zip,application/x-zip-compressed,application/json"
+                      onChange={handleStockPhotoRefresh}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={isImportingStock}
+                      onClick={() => stockRefreshInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <Images className="w-3.5 h-3.5" />
+                      Atualizar fotos em HD (.zip)
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {vehiclesNeedingPlateStamp.length > 0 && (
+              <div className="px-4 py-2.5 bg-blue-50/80 border border-blue-200 rounded-xl flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-blue-950">
+                  <strong>{vehiclesNeedingPlateStamp.length} veículo(s) importado(s)</strong> ainda estão sem a placa personalizada <strong>Daniel · 66 99680 9480</strong>.
+                </p>
+                <button
+                  type="button"
+                  disabled={isBatchStampingPlates}
+                  onClick={() => handleBatchStampImportedPlates(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors shrink-0 cursor-pointer"
+                >
+                  {isBatchStampingPlates ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      {batchStampProgress
+                        ? `Carimbando ${batchStampProgress.currentTitle}...`
+                        : 'Aplicando...'}
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Colocar Daniel e 66 99680 9480 agora
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
-                  <th className="py-3 px-4">Veículo</th>
-                  <th className="py-3 px-4">Proprietário (Privado)</th>
-                  <th className="py-3 px-4 text-right">FIPE / Anúncio</th>
-                  <th className="py-3 px-4 text-right">Sua Comissão</th>
-                  <th className="py-3 px-4 text-right">Líquido Dono</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Ações</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 text-sm">
-                {filteredVehicles.map((v) => {
-                  const listingPrice = calculateListingPrice(v);
-                  const commissionAmount = calculateCommissionAmount(
-                    listingPrice,
-                    v.commissionType,
-                    v.commissionValue
-                  );
-                  const ownerNetPrice = calculateOwnerNetPrice(v);
-                  const statusMeta = VEHICLE_STATUS_LABEL[v.status];
-                  const isEditing = editingVehicleId === v.id;
+          {/* 2-Column Large Vehicle Cards */}
+          {filteredVehicles.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
+              <p className="text-sm font-semibold text-slate-900">
+                Nenhum veículo encontrado com esse filtro.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setInventorySearch('');
+                  setVehicleTypeFilter('all');
+                  setInventoryFilter('all');
+                }}
+                className="text-xs font-semibold text-blue-700 hover:text-blue-800 cursor-pointer"
+              >
+                Limpar filtros
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {filteredVehicles.map((v) => {
+                const listingPrice = calculateListingPrice(v);
+                const commissionAmount = calculateCommissionAmount(
+                  listingPrice,
+                  v.commissionType,
+                  v.commissionValue
+                );
+                const ownerNetPrice = calculateOwnerNetPrice(v);
+                const statusMeta = VEHICLE_STATUS_LABEL[v.status];
+                const isEditing = editingVehicleId === v.id;
 
-                  return (
-                    <tr key={v.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3.5 px-4 align-top">
-                        <p className="font-semibold text-slate-950">
-                          {v.brand} {v.model} {v.version}
-                        </p>
-                        <p className="text-xs font-mono tabular-nums text-slate-500 mt-0.5">
-                          {v.year} · {formatMileage(v.mileage)} · {v.city}
-                        </p>
-                        <p className="text-[11px] text-slate-600 mt-1">
-                          {formatNegotiationSummary(v)}
-                        </p>
-                      </td>
+                const photosList = getVehiclePhotosList(v);
+                const rawIdx = selectedCardPhotoIdx[v.id] ?? 0;
+                const activeIdx =
+                  photosList.length > 0 ? Math.min(rawIdx, photosList.length - 1) : 0;
+                const activePhoto = photosList[activeIdx] ?? null;
+                const activeOpKey = activePhoto ? `${v.id}::${activePhoto.slotId}` : '';
+                const isConfirmingDelete = Boolean(
+                  activeOpKey && confirmDeletePhotoKey === activeOpKey
+                );
+                const isReplacingThisSingle = Boolean(
+                  activeOpKey && replacingSinglePhotoKey === activeOpKey
+                );
 
-                      <td className="py-3.5 px-4 align-top whitespace-nowrap">
-                        <p className="font-medium text-slate-900">{v.ownerName}</p>
-                        <a
-                          href={buildWhatsAppHref(
-                            v.ownerPhone,
-                            `Olá ${v.ownerName}, aqui é ${profile.brokerName} da ${profile.brandName} sobre o seu ${v.brand} ${v.model} ${v.year}.`
-                          )}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-xs font-mono tabular-nums text-emerald-700 hover:underline mt-0.5"
-                        >
-                          <MessageCircle className="w-3 h-3" />
-                          {v.ownerPhone}
-                        </a>
-                      </td>
-
-                      <td className="py-3.5 px-4 align-top text-right whitespace-nowrap">
-                        {isEditing ? (
-                          <div className="inline-flex flex-col items-end gap-1">
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[11px] text-slate-500">FIPE</span>
-                              <input
-                                type="number"
-                                aria-label="Valor Tabela FIPE"
-                                value={editFipePrice}
-                                onChange={(e) => setEditFipePrice(e.target.value)}
-                                className="w-24 px-2 py-1 text-xs font-mono tabular-nums text-right border border-slate-300 rounded-md"
-                              />
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[11px] text-slate-500">Anúncio</span>
-                              <input
-                                type="number"
-                                aria-label="Valor anunciado"
-                                value={editListingPrice}
-                                onChange={(e) => setEditListingPrice(e.target.value)}
-                                className="w-24 px-2 py-1 text-xs font-mono tabular-nums text-right border border-slate-300 rounded-md"
-                              />
-                            </div>
-                          </div>
-                        ) : (
-                          <div>
-                            <p className="font-mono tabular-nums font-bold text-slate-950">
-                              {formatBRL(listingPrice)}
-                            </p>
-                            <p className="text-[11px] font-mono tabular-nums text-slate-500">
-                              FIPE {formatBRL(v.fipePrice)}
-                            </p>
+                return (
+                  <article
+                    key={v.id}
+                    className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col gap-4 shadow-xs hover:border-slate-300 transition-colors"
+                  >
+                    {/* Top Split: Large Main Photo + Vehicle Details */}
+                    <div className="flex flex-col sm:flex-row gap-4">
+                      <div
+                        onClick={() => {
+                          if (photosList.length > 0) {
+                            setViewingPhotoFullscreen({
+                              vehicleId: v.id,
+                              index: activeIdx,
+                            });
+                          }
+                        }}
+                        className={`relative w-full sm:w-52 h-48 sm:h-40 rounded-xl overflow-hidden bg-slate-900 border border-slate-200 shrink-0 group ${
+                          photosList.length > 0 ? 'cursor-zoom-in' : ''
+                        }`}
+                        title={
+                          photosList.length > 0
+                            ? 'Clique para ampliar foto em tela cheia'
+                            : 'Sem fotos carregadas'
+                        }
+                      >
+                        <VehicleImage
+                          src={activePhoto?.dataUrl}
+                          fallbackSrcs={photosList.map((p) => p.dataUrl)}
+                          alt={`${v.brand} ${v.model} ${v.year}`}
+                          title={`${v.brand} ${v.model}`}
+                          subtitle="Clique em + Adicionar abaixo"
+                          fit="cover"
+                        />
+                        {photosList.length > 0 && (
+                          <div className="absolute inset-x-0 bottom-0 p-2 bg-gradient-to-t from-slate-950/85 via-slate-950/40 to-transparent flex items-center justify-between text-[11px] text-white">
+                            <span className="font-mono tabular-nums font-semibold">
+                              Foto {activeIdx + 1}/{photosList.length}
+                            </span>
+                            <span className="inline-flex items-center gap-1 font-medium opacity-90 group-hover:opacity-100">
+                              <Maximize2 className="w-3 h-3" />
+                              Ampliar
+                            </span>
                           </div>
                         )}
-                      </td>
+                      </div>
 
-                      <td className="py-3.5 px-4 align-top text-right whitespace-nowrap">
-                        {isEditing ? (
-                          <div className="inline-flex items-center gap-1">
+                      <div className="min-w-0 flex-1 flex flex-col justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className={`font-semibold ${statusMeta.className}`}>
+                              {v.status === 'published' ? 'Em estoque · Publicado' : statusMeta.label}
+                            </span>
+                            <span className="text-slate-400">·</span>
+                            <span className="text-slate-600 font-medium">{v.bodyType}</span>
+                            {v.licensePlate && (
+                              <>
+                                <span className="text-slate-400">·</span>
+                                <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-800">
+                                  <Lock className="w-3 h-3 text-slate-500" />
+                                  {v.licensePlate}
+                                </span>
+                              </>
+                            )}
+                          </div>
+
+                          <h3 className="font-display text-lg font-bold text-slate-950 leading-snug mt-1">
+                            {v.brand} {v.model} {v.year}
+                          </h3>
+                          <p className="text-xs text-slate-600 line-clamp-1 mt-0.5">
+                            {v.version} · {v.city}
+                          </p>
+                        </div>
+
+                        <div className="flex items-baseline justify-between gap-3 pt-1">
+                          <p className="font-mono tabular-nums text-2xl font-bold text-slate-950">
+                            {formatListingPrice(listingPrice)}
+                          </p>
+                          <p className="font-mono tabular-nums text-xs text-slate-500">
+                            {formatMileage(v.mileage)}
+                          </p>
+                        </div>
+
+                        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                          <span className="font-mono tabular-nums">
+                            FIPE {formatBRL(v.fipePrice)} · Com:{' '}
+                            <strong className="text-emerald-700">{formatBRL(commissionAmount)}</strong>
+                            {' · '}Líq: {formatBRL(ownerNetPrice)}
+                          </span>
+                          <a
+                            href={buildWhatsAppHref(
+                              v.ownerPhone,
+                              `Olá ${v.ownerName}, aqui é ${profile.brokerName} da ${profile.brandName} sobre o seu ${v.brand} ${v.model} ${v.year}.`
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-mono tabular-nums font-medium text-emerald-700 hover:underline"
+                          >
+                            <MessageCircle className="w-3 h-3" />
+                            {v.ownerPhone}
+                          </a>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Inline Price / Commission / Private Plate Editor */}
+                    {isEditing && (
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                            Anúncio (R$)
+                          </label>
+                          <input
+                            type="number"
+                            value={editListingPrice}
+                            onChange={(e) => setEditListingPrice(e.target.value)}
+                            className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                            FIPE (R$)
+                          </label>
+                          <input
+                            type="number"
+                            value={editFipePrice}
+                            onChange={(e) => setEditFipePrice(e.target.value)}
+                            className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                            Comissão
+                          </label>
+                          <div className="flex items-center gap-1">
                             <select
                               aria-label="Tipo de comissão"
                               value={editCommissionType}
                               onChange={(e) =>
                                 setEditCommissionType(e.target.value as CommissionType)
                               }
-                              className="px-1.5 py-1 text-xs border border-slate-300 rounded-md bg-white"
+                              className="px-1.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
                             >
-                              <option value="fixed">R$</option>
                               <option value="percent">%</option>
+                              <option value="fixed">R$</option>
                             </select>
                             <input
                               type="number"
-                              aria-label="Valor da comissão"
                               value={editCommissionValue}
                               onChange={(e) => setEditCommissionValue(e.target.value)}
-                              className="w-20 px-2 py-1 text-xs font-mono tabular-nums text-right border border-slate-300 rounded-md"
+                              className="w-full px-2 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
                             />
                           </div>
-                        ) : (
-                          <div>
-                            <p className="font-mono tabular-nums font-semibold text-emerald-700">
-                              {formatBRL(commissionAmount)}
-                            </p>
-                            <p className="text-[11px] font-mono tabular-nums text-slate-400">
-                              {v.commissionType === 'percent'
-                                ? `${v.commissionValue}% inclusa`
-                                : 'Fixa inclusa'}
-                            </p>
-                          </div>
-                        )}
-                      </td>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                            Placa privada
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={8}
+                            value={editLicensePlate}
+                            onChange={(e) => setEditLicensePlate(e.target.value.toUpperCase())}
+                            placeholder="ABC1D23"
+                            className="w-full px-2.5 py-1.5 text-xs font-mono uppercase bg-white border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                        <div className="col-span-2 sm:col-span-4 flex items-center justify-end gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setEditingVehicleId(null)}
+                            className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => saveCommissionEdit(v.id)}
+                            className="px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
+                          >
+                            Salvar valores
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
-                      <td className="py-3.5 px-4 align-top text-right font-mono tabular-nums text-slate-800 whitespace-nowrap">
-                        {formatBRL(ownerNetPrice)}
-                      </td>
-
-                      <td className="py-3.5 px-4 align-top whitespace-nowrap">
-                        <span className={`text-xs font-semibold ${statusMeta.className}`}>
-                          {statusMeta.label}
+                    {/* Photo-by-Photo Thumbnail Strip + Replace All Vehicle Photos Button */}
+                    <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-slate-600">
+                          Fotos do anúncio ({photosList.length})
                         </span>
-                      </td>
-
-                      <td className="py-3.5 px-4 align-top text-right whitespace-nowrap">
-                        <div className="inline-flex items-center justify-end gap-1.5">
-                          {isEditing ? (
+                        <button
+                          type="button"
+                          disabled={Boolean(replacingRowVehicleId)}
+                          onClick={() => {
+                            replacingRowVehicleIdRef.current = v.id;
+                            replaceRowPhotosInputRef.current?.click();
+                          }}
+                          title="Selecionar várias fotos de uma vez para substituir todas as imagens deste veículo em HD e cobrir a placa com Daniel"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-blue-800 bg-blue-50 border border-blue-200 hover:bg-blue-100 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                        >
+                          {replacingRowVehicleId === v.id && rowPhotoActionMode === 'replace' ? (
                             <>
-                              <button
-                                type="button"
-                                onClick={() => saveCommissionEdit(v.id)}
-                                className="px-2.5 py-1 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md cursor-pointer"
-                              >
-                                Salvar
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setEditingVehicleId(null)}
-                                className="px-2 py-1 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
-                              >
-                                Cancelar
-                              </button>
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                              Substituindo fotos...
                             </>
                           ) : (
                             <>
-                              {v.status === 'pending' && (
-                                <button
-                                  type="button"
-                                  onClick={() => onUpdateVehicleStatus(v.id, 'published')}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md transition-colors cursor-pointer"
-                                >
-                                  <Check className="w-3.5 h-3.5" />
-                                  Aprovar
-                                </button>
-                              )}
-                              {v.status === 'published' && (
-                                <button
-                                  type="button"
-                                  onClick={() => onUpdateVehicleStatus(v.id, 'sold')}
-                                  className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors cursor-pointer"
-                                >
-                                  Marcar vendido
-                                </button>
-                              )}
-                              {v.status === 'sold' && (
-                                <button
-                                  type="button"
-                                  onClick={() => onUpdateVehicleStatus(v.id, 'published')}
-                                  className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors cursor-pointer"
-                                >
-                                  Republicar
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => startEditingCommission(v)}
-                                className="px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer"
-                              >
-                                Comissão
-                              </button>
-                              {v.photos && v.photos.length > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => setViewingPhotosVehicle(v)}
-                                  title="Ver e baixar as fotos enviadas pelo proprietário"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors cursor-pointer"
-                                >
-                                  <Camera className="w-3.5 h-3.5" />
-                                  Fotos ({v.photos.length})
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => openAdGeneratorFor(v.id)}
-                                title="Gerar textos prontos para Marketplace, Instagram e WhatsApp"
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-md transition-colors cursor-pointer"
-                              >
-                                <Megaphone className="w-3.5 h-3.5" />
-                                Anunciar
-                              </button>
+                              <Upload className="w-3 h-3" />
+                              Substituir todas as fotos
                             </>
                           )}
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                        {photosList.map((photo, idx) => {
+                          const isSelected = idx === activeIdx;
+                          return (
+                            <button
+                              key={photo.slotId}
+                              type="button"
+                              onClick={() => {
+                                setConfirmDeletePhotoKey(null);
+                                setSelectedCardPhotoIdx((prev) => ({
+                                  ...prev,
+                                  [v.id]: idx,
+                                }));
+                              }}
+                              aria-label={`Selecionar ${photo.label}`}
+                              className={`relative w-20 h-14 rounded-lg overflow-hidden bg-slate-900 border shrink-0 transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'border-blue-700 ring-2 ring-blue-700/30'
+                                  : 'border-slate-200 opacity-80 hover:opacity-100'
+                              }`}
+                            >
+                              <VehicleImage
+                                src={photo.dataUrl}
+                                alt={photo.label}
+                                fit="cover"
+                              />
+                              <span className="absolute bottom-0.5 left-0.5 px-1 py-0.2 rounded bg-slate-950/80 text-white text-[9px] font-mono tabular-nums">
+                                {idx === 0 ? 'Capa' : String(idx + 1).padStart(2, '0')}
+                              </span>
+                            </button>
+                          );
+                        })}
+
+                        <button
+                          type="button"
+                          disabled={Boolean(replacingRowVehicleId)}
+                          onClick={() => {
+                            addingPhotosVehicleIdRef.current = v.id;
+                            addCardPhotosInputRef.current?.click();
+                          }}
+                          title="Adicionar novas fotos a este veículo (sem apagar as atuais)"
+                          className="w-20 h-14 rounded-lg border border-dashed border-slate-300 hover:border-blue-600 hover:bg-blue-50/60 text-slate-600 hover:text-blue-700 flex flex-col items-center justify-center shrink-0 transition-colors cursor-pointer"
+                        >
+                          {replacingRowVehicleId === v.id && rowPhotoActionMode === 'add' ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <>
+                              <Plus className="w-4 h-4" />
+                              <span className="text-[10px] font-semibold mt-0.5">Adicionar</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      {/* Focused Photo-by-Photo Controls (edits ONLY the selected thumbnail) */}
+                      {activePhoto && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80">
+                          <span className="text-[11px] font-medium text-slate-700 truncate max-w-[200px]">
+                            Selecionada: <strong>{String(activeIdx + 1).padStart(2, '0')}. {activePhoto.label}</strong>
+                          </span>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={Boolean(replacingSinglePhotoKey)}
+                              onClick={() => {
+                                replacingSingleTargetRef.current = {
+                                  vehicleId: v.id,
+                                  slotId: activePhoto.slotId,
+                                };
+                                replaceSinglePhotoInputRef.current?.click();
+                              }}
+                              title="Substituir apenas esta foto (em HD com placa Daniel)"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+                            >
+                              {isReplacingThisSingle ? (
+                                <>
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                  Trocando...
+                                </>
+                              ) : (
+                                <>
+                                  <Upload className="w-3 h-3" />
+                                  Trocar esta foto
+                                </>
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPlateEditorTarget({
+                                  vehicleId: v.id,
+                                  slotId: activePhoto.slotId,
+                                })
+                              }
+                              title="Ajustar manualmente a proteção de placa desta foto"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                            >
+                              <Shield className="w-3 h-3 text-blue-700" />
+                              Placa
+                            </button>
+
+                            {activeIdx > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => handleSetCoverPhoto(v.id, activePhoto.slotId)}
+                                title="Definir esta foto como Capa principal"
+                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                              >
+                                <Star className="w-3 h-3 text-amber-500" />
+                                Capa
+                              </button>
+                            )}
+
+                            {isConfirmingDelete ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteSinglePhoto(v.id, activePhoto.slotId)}
+                                  className="px-2 py-1 text-[11px] font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
+                                >
+                                  Confirmar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeletePhotoKey(null)}
+                                  className="px-1.5 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                                >
+                                  Cancelar
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeletePhotoKey(activeOpKey)}
+                                title="Excluir apenas esta foto"
+                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                Excluir
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                      )}
+                    </div>
+
+                    {/* Bottom Card Actions */}
+                    <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openAdGeneratorFor(v.id, 'instagram')}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-slate-950 hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
+                        >
+                          <Instagram className="w-3.5 h-3.5 text-pink-400" />
+                          Postar no Instagram
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPhotoPrivacyView('public');
+                            setModalStampStatus(null);
+                            setViewingPhotosVehicleId(v.id);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors cursor-pointer"
+                        >
+                          <Images className="w-3.5 h-3.5 text-blue-700" />
+                          Ver todas ({photosList.length})
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            isEditing ? setEditingVehicleId(null) : startEditingCommission(v)
+                          }
+                          className="px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors cursor-pointer"
+                        >
+                          {isEditing ? 'Fechar edição' : 'Editar valores'}
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {photosList.length > 0 && (
+                          <button
+                            type="button"
+                            disabled={Boolean(stampingRowVehicleId)}
+                            onClick={() => handleStampSingleVehiclePlates(v.id)}
+                            title="Detectar placas e carimbar Daniel · (66) 99680-9480 automaticamente"
+                            className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50 rounded-xl transition-colors cursor-pointer"
+                          >
+                            {stampingRowVehicleId === v.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Sparkles className="w-3.5 h-3.5" />
+                            )}
+                            Daniel
+                          </button>
+                        )}
+
+                        {v.status === 'pending' && (
+                          <button
+                            type="button"
+                            onClick={() => onUpdateVehicleStatus(v.id, 'published')}
+                            className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors cursor-pointer"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            Aprovar
+                          </button>
+                        )}
+                        {v.status === 'published' && (
+                          <button
+                            type="button"
+                            onClick={() => onUpdateVehicleStatus(v.id, 'sold')}
+                            className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+                          >
+                            <Check className="w-3.5 h-3.5 text-emerald-700" />
+                            Marcar vendido
+                          </button>
+                        )}
+                        {v.status === 'sold' && (
+                          <button
+                            type="button"
+                            onClick={() => onUpdateVehicleStatus(v.id, 'published')}
+                            className="px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+                          >
+                            Republicar
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -671,6 +2278,8 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           vehicles={vehicles}
           profile={profile}
           initialVehicleId={adStudioVehicleId}
+          initialChannel={adStudioChannel}
+          brokerSessionToken={brokerSessionToken}
         />
       )}
 
@@ -942,10 +2551,10 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           onClick={() => setSettingsOpen(false)}
         >
           <div
-            className="w-full max-w-lg bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden"
+            className="w-full max-w-lg bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
               <h2 id="settings-modal-title" className="font-display text-lg font-bold text-slate-950">
                 Configurações da sua operação
               </h2>
@@ -959,7 +2568,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
               </button>
             </div>
 
-            <form onSubmit={handleSaveSettings} className="p-6 space-y-4">
+            <form onSubmit={handleSaveSettings} className="p-6 space-y-4 overflow-y-auto">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="cfg-brand" className="block text-xs font-medium text-slate-700 mb-1">
@@ -1101,6 +2710,27 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 />
               </div>
 
+              <div>
+                <label htmlFor="cfg-pin" className="block text-xs font-medium text-slate-700 mb-1">
+                  PIN de acesso do Painel (somente você vê placas e CPFs)
+                </label>
+                <input
+                  id="cfg-pin"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={settingsDraft.panelPin || ''}
+                  onChange={(e) =>
+                    setSettingsDraft({
+                      ...settingsDraft,
+                      panelPin: e.target.value.replace(/\D/g, ''),
+                    })
+                  }
+                  placeholder="Ex.: 9480"
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg"
+                />
+              </div>
+
               <div className="pt-4 border-t border-slate-200 flex items-center justify-between gap-3">
                 <button
                   type="button"
@@ -1140,29 +2770,151 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           role="dialog"
           aria-modal="true"
           aria-labelledby="addcar-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto"
           onClick={() => setAddCarOpen(false)}
         >
           <div
-            className="w-full max-w-lg bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden"
+            className="w-full max-w-2xl bg-white border border-slate-200 rounded-t-2xl sm:rounded-xl shadow-2xl overflow-hidden sm:my-auto max-h-[94dvh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h2 id="addcar-modal-title" className="font-display text-lg font-bold text-slate-950">
-                Cadastrar veículo captado manualmente
-              </h2>
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between shrink-0">
+              <div>
+                <h2 id="addcar-modal-title" className="font-display text-base sm:text-lg font-bold text-slate-950">
+                  Cadastro rápido de veículo
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Selecione todas as fotos de uma vez, preencha automático e publique em segundos.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setAddCarOpen(false)}
                 aria-label="Fechar cadastro"
-                className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer"
+                className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleManualCarSubmit} className="p-6 space-y-4">
-              <div className="grid grid-cols-2 gap-3">
+            <form onSubmit={handleManualCarSubmit} className="p-5 space-y-4 overflow-y-auto">
+              {/* Step 1: Fast Batch Photo Upload */}
+              <div className="space-y-2.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-900">
+                    1. Fotos do veículo ({newPhotos.length}/10)
+                  </span>
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold transition-colors cursor-pointer">
+                    <Images className="w-3.5 h-3.5" />
+                    <span>Selecionar fotos ({10 - newPhotos.length} livres)</span>
+                    <input
+                      type="file"
+                      accept="image/*,.heic,.heif,.jpg,.jpeg,.png,.webp"
+                      multiple
+                      disabled={newPhotos.length >= 10 || isOptimizingQuickPhotos}
+                      onChange={handleQuickPhotosSelect}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+
+                {newPhotos.length > 0 && (
+                  <>
+                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                      {newPhotos.map((photo, idx) => (
+                        <div
+                          key={photo.slotId}
+                          className={`relative aspect-video rounded-md overflow-hidden bg-slate-900 border ${
+                            idx === 0 ? 'border-blue-600 ring-2 ring-blue-600/30' : 'border-slate-300'
+                          }`}
+                        >
+                          <img
+                            src={photo.dataUrl}
+                            alt={photo.label}
+                            className="w-full h-full object-contain"
+                          />
+                          {idx === 0 ? (
+                            <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-blue-700 text-white text-[9px] font-semibold">
+                              Capa
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleSetQuickCover(idx)}
+                              title="Definir como capa"
+                              className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-slate-950/75 hover:bg-blue-700 text-white text-[9px] font-medium inline-flex items-center gap-0.5 cursor-pointer"
+                            >
+                              <Star className="w-2.5 h-2.5" />
+                              Capa
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveQuickPhoto(photo.slotId)}
+                            aria-label="Remover foto"
+                            className="absolute top-1 right-1 w-5 h-5 rounded-full bg-slate-950/80 hover:bg-red-700 text-white flex items-center justify-center cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleQuickAutoFill}
+                        disabled={isAnalyzingPhotos}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        {isAnalyzingPhotos ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                        )}
+                        <span>{isAnalyzingPhotos ? 'Lendo fotos...' : 'Preencher ficha pelas fotos'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleQuickProtectAllPlates}
+                        disabled={isProtectingPhotos}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        {isProtectingPhotos ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Shield className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {isProtectingPhotos ? 'Protegendo placas...' : 'Ocultar placas (Daniel)'}
+                        </span>
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                {quickAddStatus && (
+                  <p className="text-[11px] font-medium text-slate-600">{quickAddStatus}</p>
+                )}
+              </div>
+
+              {/* Step 2: Essential Fields */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div>
+                  <label htmlFor="m-listing" className="block text-xs font-semibold text-slate-800 mb-1">
+                    Valor anunciado (R$)
+                  </label>
+                  <input
+                    id="m-listing"
+                    type="number"
+                    min={0}
+                    step={100}
+                    value={newListingPrice}
+                    onChange={(e) => setNewListingPrice(e.target.value)}
+                    placeholder="Ex.: 72000 (0 = consulta)"
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg"
+                  />
+                </div>
                 <div>
                   <label htmlFor="m-brand" className="block text-xs font-medium text-slate-700 mb-1">
                     Marca *
@@ -1173,11 +2925,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     required
                     value={newBrand}
                     onChange={(e) => setNewBrand(e.target.value)}
-                    placeholder="Ex.: Honda, Yamaha, Toyota"
+                    placeholder="Toyota, Honda, VW"
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                   />
                 </div>
-                <div>
+                <div className="col-span-2 sm:col-span-1">
                   <label htmlFor="m-model" className="block text-xs font-medium text-slate-700 mb-1">
                     Modelo *
                   </label>
@@ -1187,13 +2939,13 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     required
                     value={newModel}
                     onChange={(e) => setNewModel(e.target.value)}
-                    placeholder="Ex.: CG 160, Corolla"
+                    placeholder="Hilux, Corolla, Gol"
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="col-span-2">
                   <label htmlFor="m-version" className="block text-xs font-medium text-slate-700 mb-1">
                     Versão
@@ -1203,29 +2955,10 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     type="text"
                     value={newVersion}
                     onChange={(e) => setNewVersion(e.target.value)}
-                    placeholder="Ex.: Fan ESDI ou XEi 2.0 Flex CVT"
+                    placeholder="Ex.: SRX 2.8 4x4 Diesel Aut."
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                   />
                 </div>
-                <div>
-                  <label htmlFor="m-body" className="block text-xs font-medium text-slate-700 mb-1">
-                    Categoria
-                  </label>
-                  <select
-                    id="m-body"
-                    value={newBody}
-                    onChange={(e) => setNewBody(e.target.value as BodyType)}
-                    className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg"
-                  >
-                    <option value="SUV">SUV</option>
-                    <option value="Sedan">Sedan</option>
-                    <option value="Hatch">Hatch</option>
-                    <option value="Moto">Moto</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="m-year" className="block text-xs font-medium text-slate-700 mb-1">
                     Ano
@@ -1240,256 +2973,798 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 </div>
                 <div>
                   <label htmlFor="m-km" className="block text-xs font-medium text-slate-700 mb-1">
-                    Quilometragem
+                    KM
                   </label>
                   <input
                     id="m-km"
                     type="number"
                     value={newKm}
                     onChange={(e) => setNewKm(e.target.value)}
+                    placeholder="Ex.: 72489"
                     className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
-                  <label htmlFor="m-owner" className="block text-xs font-medium text-slate-700 mb-1">
-                    Nome do proprietário *
+                  <label htmlFor="m-body" className="block text-xs font-medium text-slate-700 mb-1">
+                    Categoria
                   </label>
-                  <input
-                    id="m-owner"
-                    type="text"
-                    required
-                    value={newOwnerName}
-                    onChange={(e) => setNewOwnerName(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                  />
+                  <select
+                    id="m-body"
+                    value={newBody}
+                    onChange={(e) => setNewBody(e.target.value as BodyType)}
+                    className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                  >
+                    <option value="SUV">SUV</option>
+                    <option value="Picape">Picape</option>
+                    <option value="Sedan">Sedan</option>
+                    <option value="Hatch">Hatch</option>
+                    <option value="Moto">Moto</option>
+                    <option value="Caminhão">Caminhão</option>
+                  </select>
                 </div>
                 <div>
-                  <label htmlFor="m-phone" className="block text-xs font-medium text-slate-700 mb-1">
-                    WhatsApp do dono
+                  <label htmlFor="m-trans" className="block text-xs font-medium text-slate-700 mb-1">
+                    Câmbio
+                  </label>
+                  <select
+                    id="m-trans"
+                    value={newTransmission}
+                    onChange={(e) =>
+                      setNewTransmission(e.target.value as 'Automático' | 'CVT' | 'Manual')
+                    }
+                    className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                  >
+                    <option value="Automático">Automático</option>
+                    <option value="CVT">CVT</option>
+                    <option value="Manual">Manual</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="m-fuel" className="block text-xs font-medium text-slate-700 mb-1">
+                    Combustível
+                  </label>
+                  <select
+                    id="m-fuel"
+                    value={newFuel}
+                    onChange={(e) =>
+                      setNewFuel(e.target.value as 'Flex' | 'Gasolina' | 'Híbrido' | 'Diesel')
+                    }
+                    className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                  >
+                    <option value="Flex">Flex</option>
+                    <option value="Diesel">Diesel</option>
+                    <option value="Gasolina">Gasolina</option>
+                    <option value="Híbrido">Híbrido</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="m-color" className="block text-xs font-medium text-slate-700 mb-1">
+                    Cor
                   </label>
                   <input
-                    id="m-phone"
-                    type="tel"
-                    value={newOwnerPhone}
-                    onChange={(e) => setNewOwnerPhone(e.target.value)}
-                    placeholder="(19) 99999-0000"
+                    id="m-color"
+                    type="text"
+                    value={newColor}
+                    onChange={(e) => setNewColor(e.target.value)}
+                    placeholder="Prata, Branco..."
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200">
+              {/* Simple Description / Highlights */}
+              <div>
+                <label htmlFor="m-desc" className="block text-xs font-medium text-slate-700 mb-1">
+                  Descrição rápida / equipamentos (1 item por linha)
+                </label>
+                <textarea
+                  id="m-desc"
+                  rows={3}
+                  value={newDescription}
+                  onChange={(e) => setNewDescription(e.target.value)}
+                  placeholder={'Ex.:\nAr-condicionado digital, direção elétrica e multimídia\nBancos em couro, câmera de ré e rodas de liga leve'}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg resize-y"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label htmlFor="m-fipe" className="block text-xs font-medium text-slate-700 mb-1">
-                    Tabela FIPE (R$, mín. 5 mil) *
+                    Tabela FIPE (opcional)
                   </label>
                   <input
                     id="m-fipe"
                     type="number"
-                    min={5000}
-                    step={500}
-                    required
+                    min={0}
+                    step={100}
                     value={newFipePrice}
-                    onChange={(e) => {
-                      setNewFipePrice(e.target.value);
-                      setNewListingPrice(e.target.value);
-                    }}
+                    onChange={(e) => setNewFipePrice(e.target.value)}
+                    placeholder="Opcional"
                     className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label htmlFor="m-listing" className="block text-xs font-medium text-slate-700 mb-1">
-                    Valor anunciado (R$) *
+                  <label htmlFor="m-plate" className="block text-xs font-medium text-slate-700 mb-1">
+                    Placa (só você vê)
                   </label>
                   <input
-                    id="m-listing"
-                    type="number"
-                    min={5000}
-                    step={500}
-                    required
-                    value={newListingPrice}
-                    onChange={(e) => setNewListingPrice(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg"
+                    id="m-plate"
+                    type="text"
+                    maxLength={8}
+                    value={newLicensePlate}
+                    onChange={(e) => setNewLicensePlate(e.target.value.toUpperCase())}
+                    placeholder="ABC1D23"
+                    className="w-full px-3 py-2 text-sm font-mono uppercase border border-slate-300 rounded-lg"
                   />
                 </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="m-ctype" className="block text-xs font-medium text-slate-700 mb-1">
-                    Comissão (inclusa)
+                  <label htmlFor="m-neg" className="block text-xs font-medium text-slate-700 mb-1">
+                    Negociação
                   </label>
                   <select
-                    id="m-ctype"
-                    value={newCommType}
-                    onChange={(e) => setNewCommType(e.target.value as CommissionType)}
+                    id="m-neg"
+                    value={newNegotiationPref}
+                    onChange={(e) => setNewNegotiationPref(e.target.value as NegotiationPreference)}
                     className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg"
                   >
-                    <option value="percent">%</option>
-                    <option value="fixed">Fixo (R$)</option>
+                    <option value="troca_moto_carro">Aceita troca (moto/carro)</option>
+                    <option value="somente_venda">Somente venda à vista</option>
                   </select>
                 </div>
-                <div>
-                  <label htmlFor="m-cval" className="block text-xs font-medium text-slate-700 mb-1">
-                    Valor da comissão
-                  </label>
-                  <input
-                    id="m-cval"
-                    type="number"
-                    value={newCommVal}
-                    onChange={(e) => setNewCommVal(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg"
-                  />
-                </div>
               </div>
 
-              <div className="space-y-2.5 pt-2 border-t border-slate-200">
-                <label htmlFor="m-neg" className="block text-xs font-medium text-slate-700">
-                  Condição de negociação
-                </label>
-                <select
-                  id="m-neg"
-                  value={newNegotiationPref}
-                  onChange={(e) => setNewNegotiationPref(e.target.value as NegotiationPreference)}
-                  className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg"
-                >
-                  <option value="troca_moto_carro">Pego moto ou carro até X valor na troca</option>
-                  <option value="somente_venda">Somente venda (analiso propostas à vista)</option>
-                </select>
-                {newNegotiationPref === 'troca_moto_carro' && (
+              {/* Optional Collapsible Owner & Commission Details */}
+              <details className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
+                <summary className="text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                  Dados do proprietário, troca e comissão (opcional — já pré-preenchido)
+                </summary>
+                <div className="mt-3 space-y-3">
                   <div className="grid grid-cols-2 gap-3">
-                    <select
-                      aria-label="Tipo aceito na troca"
-                      value={newTradeInTypes}
-                      onChange={(e) => setNewTradeInTypes(e.target.value as TradeInVehicleType)}
-                      className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg"
-                    >
-                      <option value="Moto ou Carro">Moto ou Carro</option>
-                      <option value="Somente Moto">Somente Moto</option>
-                      <option value="Somente Carro">Somente Carro</option>
-                    </select>
-                    <input
-                      type="number"
-                      min={3000}
-                      step={1000}
-                      aria-label="Valor máximo na troca"
-                      value={newTradeInMax}
-                      onChange={(e) => setNewTradeInMax(e.target.value)}
-                      placeholder="Até R$"
-                      className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg"
-                    />
+                    <div>
+                      <label htmlFor="m-owner" className="block text-xs font-medium text-slate-700 mb-1">
+                        Proprietário
+                      </label>
+                      <input
+                        id="m-owner"
+                        type="text"
+                        value={newOwnerName}
+                        onChange={(e) => setNewOwnerName(e.target.value)}
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="m-phone" className="block text-xs font-medium text-slate-700 mb-1">
+                        WhatsApp do dono
+                      </label>
+                      <input
+                        id="m-phone"
+                        type="tel"
+                        value={newOwnerPhone}
+                        onChange={(e) => setNewOwnerPhone(e.target.value)}
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
                   </div>
-                )}
-              </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="m-ctype" className="block text-xs font-medium text-slate-700 mb-1">
+                        Comissão
+                      </label>
+                      <select
+                        id="m-ctype"
+                        value={newCommType}
+                        onChange={(e) => setNewCommType(e.target.value as CommissionType)}
+                        className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                      >
+                        <option value="percent">%</option>
+                        <option value="fixed">Fixo (R$)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="m-cval" className="block text-xs font-medium text-slate-700 mb-1">
+                        Valor da comissão
+                      </label>
+                      <input
+                        id="m-cval"
+                        type="number"
+                        value={newCommVal}
+                        onChange={(e) => setNewCommVal(e.target.value)}
+                        className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  </div>
+                  {newNegotiationPref === 'troca_moto_carro' && (
+                    <div className="grid grid-cols-2 gap-3">
+                      <select
+                        aria-label="Tipo aceito na troca"
+                        value={newTradeInTypes}
+                        onChange={(e) => setNewTradeInTypes(e.target.value as TradeInVehicleType)}
+                        className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                      >
+                        <option value="Moto ou Carro">Moto ou Carro</option>
+                        <option value="Somente Moto">Somente Moto</option>
+                        <option value="Somente Carro">Somente Carro</option>
+                      </select>
+                      <input
+                        type="number"
+                        min={0}
+                        step={1000}
+                        aria-label="Valor máximo na troca"
+                        value={newTradeInMax}
+                        onChange={(e) => setNewTradeInMax(e.target.value)}
+                        placeholder="Troca até R$ (opcional)"
+                        className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  )}
+                  <label className="flex items-start gap-2 text-xs text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={newHasInspection}
+                      onChange={(e) => setNewHasInspection(e.target.checked)}
+                      className="mt-0.5 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                    />
+                    <span>Possui laudo cautelar aprovado</span>
+                  </label>
+                </div>
+              </details>
 
-              <div className="pt-3 flex justify-end gap-2">
+              <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setAddCarOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
+                  className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg cursor-pointer"
+                  disabled={isOptimizingQuickPhotos}
+                  className="px-5 py-2.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg cursor-pointer"
                 >
-                  Adicionar e publicar
+                  {isOptimizingQuickPhotos ? 'Carregando fotos...' : 'Publicar na vitrine'}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
-      {/* Client Vehicle Photos Modal (for quick download to publish ads) */}
-      {viewingPhotosVehicle && viewingPhotosVehicle.photos && (
+      {/* Client Vehicle Photos Modal (fixed flex-1 min-h-0 scrolling + huge 2-col cards + photo-by-photo editing) */}
+      {viewingPhotosVehicle && (
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="photos-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs overflow-y-auto"
-          onClick={() => setViewingPhotosVehicle(null)}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/65 backdrop-blur-xs"
+          onClick={() => setViewingPhotosVehicleId(null)}
         >
           <div
-            className="w-full max-w-4xl bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col"
+            className="w-full max-w-5xl bg-white border border-slate-200 rounded-t-2xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
-              <div>
-                <p className="text-xs text-slate-500">
-                  Fotos enviadas pelo proprietário ({viewingPhotosVehicle.ownerName})
-                </p>
-                <h2 id="photos-modal-title" className="font-display text-lg font-bold text-slate-950">
-                  {viewingPhotosVehicle.brand} {viewingPhotosVehicle.model} {viewingPhotosVehicle.year} —{' '}
-                  {viewingPhotosVehicle.photos.length} foto(s)
-                </h2>
+            <input
+              ref={replaceAllPhotosInputRef}
+              type="file"
+              accept="image/*,.heic,.heif,.jpg,.jpeg,.png,.webp"
+              multiple
+              onChange={handleReplaceAllModalPhotos}
+              className="hidden"
+            />
+            <input
+              ref={addModalPhotosInputRef}
+              type="file"
+              accept="image/*,.heic,.heif,.jpg,.jpeg,.png,.webp"
+              multiple
+              onChange={handleAddPhotosToVehicle}
+              className="hidden"
+            />
+            <div className="px-4 sm:px-6 py-4 border-b border-slate-200 space-y-3 shrink-0">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs text-slate-500 flex flex-wrap items-center gap-2">
+                    <span>Fotos do veículo ({viewingPhotosVehicle.ownerName})</span>
+                    {viewingPhotosVehicle.licensePlate && (
+                      <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-900 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded">
+                        <Lock className="w-2.5 h-2.5 text-slate-500" />
+                        Placa: {viewingPhotosVehicle.licensePlate}
+                      </span>
+                    )}
+                  </p>
+                  <h2 id="photos-modal-title" className="font-display text-base sm:text-lg font-bold text-slate-950 mt-0.5">
+                    {viewingPhotosVehicle.brand} {viewingPhotosVehicle.model} {viewingPhotosVehicle.year} —{' '}
+                    {getVehiclePhotosList(viewingPhotosVehicle).length} foto(s)
+                  </h2>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isReplacingModalPhotos || isStampingModalVehicle}
+                    onClick={() => {
+                      addingPhotosVehicleIdRef.current = viewingPhotosVehicle.id;
+                      addModalPhotosInputRef.current?.click();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Adicionar foto(s)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isReplacingModalPhotos || isStampingModalVehicle}
+                    onClick={() => replaceAllPhotosInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                  >
+                    {isReplacingModalPhotos ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    {isReplacingModalPhotos ? 'Enviando...' : 'Substituir todas'}
+                  </button>
+                  {getVehiclePhotosList(viewingPhotosVehicle).length > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={isStampingModalVehicle || isReplacingModalPhotos}
+                        onClick={() => handleStampSingleVehiclePlates(viewingPhotosVehicle.id)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                      >
+                        {isStampingModalVehicle ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5" />
+                        )}
+                        {isStampingModalVehicle ? 'Aplicando placa...' : 'Aplicar placa Daniel'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const slug = `${viewingPhotosVehicle.brand}-${viewingPhotosVehicle.model}-${viewingPhotosVehicle.year}`
+                            .toLowerCase()
+                            .replace(/[^a-z0-9]+/g, '-');
+                          getVehiclePhotosList(viewingPhotosVehicle).forEach((photo, idx) => {
+                            const photoToDownload: VehiclePhoto = {
+                              ...photo,
+                              dataUrl:
+                                photoPrivacyView === 'original' && photo.originalDataUrl
+                                  ? photo.originalDataUrl
+                                  : photo.dataUrl,
+                            };
+                            setTimeout(() => downloadVehiclePhoto(photoToDownload, slug, idx), idx * 180);
+                          });
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Baixar todas
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalStampStatus(null);
+                      setViewingPhotosVehicleId(null);
+                    }}
+                    aria-label="Fechar galeria"
+                    className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const slug = `${viewingPhotosVehicle.brand}-${viewingPhotosVehicle.model}-${viewingPhotosVehicle.year}`
-                      .toLowerCase()
-                      .replace(/[^a-z0-9]+/g, '-');
-                    viewingPhotosVehicle.photos?.forEach((photo, idx) => {
-                      setTimeout(() => downloadVehiclePhoto(photo, slug, idx), idx * 180);
-                    });
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Baixar todas ({viewingPhotosVehicle.photos.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewingPhotosVehicle(null)}
-                  aria-label="Fechar galeria"
-                  className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+
+              {modalStampStatus && (
+                <p className="text-xs font-medium text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                  {modalStampStatus}
+                </p>
+              )}
+
+              {/* Privacy View Toggle */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => setPhotoPrivacyView('public')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                      photoPrivacyView === 'public'
+                        ? 'bg-white text-slate-950 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-950'
+                    }`}
+                  >
+                    <EyeOff className="w-3.5 h-3.5 text-emerald-700" />
+                    Visão do cliente (protegida)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPhotoPrivacyView('original')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                      photoPrivacyView === 'original'
+                        ? 'bg-slate-950 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-950'
+                    }`}
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    Original (ver placa)
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Troque, edite a placa ou exclua qualquer imagem individualmente sem alterar as outras.
+                </p>
               </div>
             </div>
 
-            <div className="p-6 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-4">
-              {viewingPhotosVehicle.photos.map((photo, idx) => {
-                const slug = `${viewingPhotosVehicle.brand}-${viewingPhotosVehicle.model}-${viewingPhotosVehicle.year}`
-                  .toLowerCase()
-                  .replace(/[^a-z0-9]+/g, '-');
-                return (
-                  <div
-                    key={photo.slotId}
-                    className="rounded-lg border border-slate-200 overflow-hidden bg-slate-50 flex flex-col"
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
+              {getVehiclePhotosList(viewingPhotosVehicle).length === 0 ? (
+                <div className="py-12 text-center space-y-3 border border-dashed border-slate-300 rounded-xl bg-slate-50">
+                  <p className="text-sm font-semibold text-slate-800">
+                    Este veículo está sem fotos no momento.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      addingPhotosVehicleIdRef.current = viewingPhotosVehicle.id;
+                      addModalPhotosInputRef.current?.click();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
                   >
-                    <div className="aspect-4/3 bg-slate-200 overflow-hidden">
-                      <img
-                        src={photo.dataUrl}
-                        alt={photo.label}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                    <div className="p-2.5 flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-slate-800 truncate">
-                        {String(idx + 1).padStart(2, '0')}. {photo.label}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => downloadVehiclePhoto(photo, slug, idx)}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-800 shrink-0 cursor-pointer"
+                    <Upload className="w-4 h-4" />
+                    Carregar fotos em HD (+ placa Daniel)
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {getVehiclePhotosList(viewingPhotosVehicle).map((photo, idx) => {
+                    const slug = `${viewingPhotosVehicle.brand}-${viewingPhotosVehicle.model}-${viewingPhotosVehicle.year}`
+                      .toLowerCase()
+                      .replace(/[^a-z0-9]+/g, '-');
+                    const hasMask = Boolean(photo.originalDataUrl);
+                    const displaySrc =
+                      photoPrivacyView === 'original' && photo.originalDataUrl
+                        ? photo.originalDataUrl
+                        : photo.dataUrl;
+                    const opKey = `${viewingPhotosVehicle.id}::${photo.slotId}`;
+                    const isConfirmingDel = confirmDeletePhotoKey === opKey;
+                    const isReplacingThis = replacingSinglePhotoKey === opKey;
+
+                    return (
+                      <div
+                        key={photo.slotId}
+                        className="rounded-xl border border-slate-200 overflow-hidden bg-white shadow-sm flex flex-col"
                       >
-                        <Download className="w-3.5 h-3.5" />
-                        Salvar
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+                        <div
+                          onClick={() =>
+                            setViewingPhotoFullscreen({
+                              vehicleId: viewingPhotosVehicle.id,
+                              index: idx,
+                            })
+                          }
+                          className="relative h-64 sm:h-72 w-full shrink-0 bg-slate-950 overflow-hidden cursor-zoom-in group"
+                          title="Clique para ver imagem grande em tela cheia"
+                        >
+                          <VehicleImage
+                            src={displaySrc}
+                            alt={photo.label}
+                            title={photo.label}
+                            fit="contain"
+                            className="group-hover:scale-[1.02] transition-transform duration-300"
+                          />
+                          <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent p-3 flex items-center justify-end pointer-events-none">
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-white bg-slate-950/80 px-2.5 py-1 rounded-md">
+                              <Maximize2 className="w-3.5 h-3.5" />
+                              Tela cheia
+                            </span>
+                          </div>
+                          {hasMask && (
+                            <span
+                              className={`absolute top-3 left-3 z-20 inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md shadow-xs ${
+                                photoPrivacyView === 'original'
+                                  ? 'bg-amber-600 text-white'
+                                  : 'bg-slate-950/85 text-white'
+                              }`}
+                            >
+                              {photoPrivacyView === 'original' ? 'Original (só você vê)' : 'Protegida'}
+                            </span>
+                          )}
+                        </div>
+                        <div className="p-3.5 space-y-2.5 bg-white border-t border-slate-100">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-semibold text-slate-900 truncate">
+                              {String(idx + 1).padStart(2, '0')}. {photo.label}
+                            </p>
+                            {idx === 0 && (
+                              <span className="text-[11px] font-semibold text-blue-700">
+                                Capa principal
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPlateEditorTarget({
+                                  vehicleId: viewingPhotosVehicle.id,
+                                  slotId: photo.slotId,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer"
+                            >
+                              <Shield className="w-3.5 h-3.5 text-blue-700" />
+                              {hasMask ? 'Editar placa' : 'Ocultar placa'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(replacingSinglePhotoKey)}
+                              onClick={() => {
+                                replacingSingleTargetRef.current = {
+                                  vehicleId: viewingPhotosVehicle.id,
+                                  slotId: photo.slotId,
+                                };
+                                replaceSinglePhotoInputRef.current?.click();
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50 rounded-lg cursor-pointer"
+                            >
+                              {isReplacingThis ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Upload className="w-3.5 h-3.5" />
+                              )}
+                              Trocar esta foto
+                            </button>
+                            {idx > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleSetCoverPhoto(viewingPhotosVehicle.id, photo.slotId)
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer"
+                              >
+                                <Star className="w-3.5 h-3.5 text-amber-500" />
+                                Capa
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                downloadVehiclePhoto(
+                                  { ...photo, dataUrl: displaySrc },
+                                  slug,
+                                  idx
+                                )
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg cursor-pointer"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              Salvar
+                            </button>
+                            {isConfirmingDel ? (
+                              <div className="inline-flex items-center gap-1 ml-auto">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleDeleteSinglePhoto(viewingPhotosVehicle.id, photo.slotId)
+                                  }
+                                  className="px-2.5 py-1.5 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
+                                >
+                                  Confirmar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeletePhotoKey(null)}
+                                  className="px-2 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                                >
+                                  Cancelar
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeletePhotoKey(opKey)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg ml-auto cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                Excluir
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>
+      )}
+
+      {/* Fullscreen Photo Lightbox Modal with Photo-by-Photo Swap & Navigation */}
+      {viewingPhotoFullscreen &&
+        (() => {
+          const fsVehicle = vehicles.find((v) => v.id === viewingPhotoFullscreen.vehicleId);
+          if (!fsVehicle) return null;
+          const fsPhotos = getVehiclePhotosList(fsVehicle);
+          if (fsPhotos.length === 0) return null;
+          const fsIdx = Math.min(viewingPhotoFullscreen.index, fsPhotos.length - 1);
+          const fsPhoto = fsPhotos[fsIdx];
+          const fsSrc =
+            photoPrivacyView === 'original' && fsPhoto.originalDataUrl
+              ? fsPhoto.originalDataUrl
+              : fsPhoto.dataUrl;
+          const fsOpKey = `${fsVehicle.id}::${fsPhoto.slotId}`;
+
+          return (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Foto ampliada de ${fsVehicle.brand} ${fsVehicle.model}`}
+              className="fixed inset-0 z-[70] bg-slate-950/95 backdrop-blur-xs flex flex-col justify-between p-4 sm:p-6"
+              onClick={() => setViewingPhotoFullscreen(null)}
+            >
+              <div
+                className="flex flex-wrap items-center justify-between gap-3 text-white max-w-6xl w-full mx-auto"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-bold truncate">
+                    {fsVehicle.brand} {fsVehicle.model} {fsVehicle.year}
+                  </p>
+                  <p className="text-xs text-slate-300 truncate">
+                    Foto {fsIdx + 1} de {fsPhotos.length} · {fsPhoto.label}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={Boolean(replacingSinglePhotoKey)}
+                    onClick={() => {
+                      replacingSingleTargetRef.current = {
+                        vehicleId: fsVehicle.id,
+                        slotId: fsPhoto.slotId,
+                      };
+                      replaceSinglePhotoInputRef.current?.click();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 rounded-lg cursor-pointer"
+                  >
+                    {replacingSinglePhotoKey === fsOpKey ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    Trocar esta foto
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPlateEditorTarget({
+                        vehicleId: fsVehicle.id,
+                        slotId: fsPhoto.slotId,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-white/15 hover:bg-white/25 rounded-lg cursor-pointer"
+                  >
+                    <Shield className="w-3.5 h-3.5" />
+                    Editar placa
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewingPhotoFullscreen(null)}
+                    aria-label="Fechar tela cheia"
+                    className="w-10 h-10 rounded-lg bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+
+              <div
+                className="relative flex-1 flex items-center justify-center my-4 min-h-0"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {fsPhotos.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setViewingPhotoFullscreen({
+                        vehicleId: fsVehicle.id,
+                        index: (fsIdx - 1 + fsPhotos.length) % fsPhotos.length,
+                      })
+                    }
+                    aria-label="Foto anterior"
+                    className="absolute left-2 sm:left-4 z-10 w-11 h-11 rounded-full bg-slate-900/80 hover:bg-slate-800 border border-white/20 text-white flex items-center justify-center cursor-pointer"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                )}
+
+                <div className="max-h-[76vh] max-w-[92vw] w-full h-full flex items-center justify-center">
+                  <VehicleImage
+                    src={fsSrc}
+                    alt={`${fsVehicle.brand} ${fsVehicle.model} — ${fsPhoto.label}`}
+                    title={fsPhoto.label}
+                    fit="contain"
+                    className="max-h-[76vh] max-w-[92vw] rounded-lg"
+                  />
+                </div>
+
+                {fsPhotos.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setViewingPhotoFullscreen({
+                        vehicleId: fsVehicle.id,
+                        index: (fsIdx + 1) % fsPhotos.length,
+                      })
+                    }
+                    aria-label="Próxima foto"
+                    className="absolute right-2 sm:right-4 z-10 w-11 h-11 rounded-full bg-slate-900/80 hover:bg-slate-800 border border-white/20 text-white flex items-center justify-center cursor-pointer"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                )}
+              </div>
+
+              {fsPhotos.length > 1 && (
+                <div
+                  className="flex items-center justify-center gap-2 overflow-x-auto pb-1 max-w-4xl mx-auto w-full"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {fsPhotos.map((photo, idx) => (
+                    <button
+                      key={photo.slotId}
+                      type="button"
+                      onClick={() =>
+                        setViewingPhotoFullscreen({ vehicleId: fsVehicle.id, index: idx })
+                      }
+                      className={`relative w-16 h-12 rounded-md overflow-hidden border bg-slate-900 shrink-0 transition-all cursor-pointer ${
+                        idx === fsIdx
+                          ? 'border-white ring-2 ring-white/50 opacity-100'
+                          : 'border-white/20 opacity-60 hover:opacity-100'
+                      }`}
+                    >
+                      <VehicleImage src={photo.dataUrl} alt={photo.label} fit="cover" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+      {/* Interactive Plate Mask Editor Modal (accessible directly from card, modal, or lightbox) */}
+      {plateEditorVehicle && maskingPhoto && (
+        <PlateMaskEditorModal
+          photo={maskingPhoto}
+          vehicleTitle={`${plateEditorVehicle.brand} ${plateEditorVehicle.model} ${plateEditorVehicle.year}`}
+          brokerWhatsapp={profile.whatsappNumber}
+          onSave={(maskedDataUrl, originalDataUrl) => {
+            const currentPhotos = getVehiclePhotosList(plateEditorVehicle);
+            const updatedPhotos = currentPhotos.map((p) =>
+              p.slotId === maskingPhoto.slotId
+                ? { ...p, dataUrl: maskedDataUrl, originalDataUrl }
+                : p
+            );
+            onUpdateVehiclePhotos(plateEditorVehicle.id, updatedPhotos);
+            setPhotoPrivacyView('public');
+            setPlateEditorTarget(null);
+          }}
+          onRestoreOriginal={() => {
+            if (!maskingPhoto.originalDataUrl) return;
+            const currentPhotos = getVehiclePhotosList(plateEditorVehicle);
+            const updatedPhotos = currentPhotos.map((p) =>
+              p.slotId === maskingPhoto.slotId
+                ? { ...p, dataUrl: maskingPhoto.originalDataUrl!, originalDataUrl: undefined }
+                : p
+            );
+            onUpdateVehiclePhotos(plateEditorVehicle.id, updatedPhotos);
+            setPlateEditorTarget(null);
+          }}
+          onClose={() => setPlateEditorTarget(null)}
+        />
       )}
     </div>
   );
