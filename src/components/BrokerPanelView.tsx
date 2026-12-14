@@ -70,6 +70,11 @@ import { BrokerAdStudio } from './BrokerAdStudio';
 import { BrokerProspectsTab } from './BrokerProspectsTab';
 import { PlateMaskEditorModal } from './PlateMaskEditorModal';
 import { VehicleImage } from './VehicleImage';
+import {
+  mergeHighlightsAndExtraText,
+  splitHighlightsAndExtraText,
+  VehicleHighlightsCheckboxes,
+} from './VehicleHighlightsCheckboxes';
 
 interface BrokerPanelViewProps {
   vehicles: Vehicle[];
@@ -83,7 +88,14 @@ interface BrokerPanelViewProps {
     commissionValue: number,
     fipePrice: number,
     listingPrice: number,
-    licensePlate?: string
+    licensePlate?: string,
+    details?: {
+      brand?: string;
+      model?: string;
+      version?: string;
+      year?: number;
+      highlights?: string[];
+    }
   ) => void;
   onUpdateVehiclePhotos: (id: string, photos: VehiclePhoto[]) => void;
   onAddVehicleManually: (vehicle: Omit<Vehicle, 'id' | 'createdAt' | 'status'>) => void;
@@ -97,6 +109,17 @@ interface BrokerPanelViewProps {
   onUpdateProspectStatus: (id: string, status: ProspectStatus) => void;
   onUpdateProfile: (profile: BrokerProfile) => void;
   onResetDemoData: () => void;
+}
+
+interface FipeLookupCandidate {
+  fipePrice: number;
+  fipeFormatted: string;
+  fipeCode: string;
+  referenceMonth: string;
+  brandName: string;
+  modelName: string;
+  modelYear: number;
+  fuel: string;
 }
 
 const VEHICLE_STATUS_LABEL: Record<VehicleStatus, { label: string; className: string }> = {
@@ -145,13 +168,33 @@ export function BrokerPanelView({
   const [inventorySearch, setInventorySearch] = useState('');
   const [leadFilter, setLeadFilter] = useState<'all' | LeadStage>('all');
 
-  // Inline FIPE, commission & private plate editing
+  // Inline vehicle identity, FIPE auto-lookup, commission & private plate editing
   const [editingVehicleId, setEditingVehicleId] = useState<string | null>(null);
+  const [editBrand, setEditBrand] = useState('');
+  const [editModel, setEditModel] = useState('');
+  const [editVersion, setEditVersion] = useState('');
+  const [editYear, setEditYear] = useState('');
   const [editFipePrice, setEditFipePrice] = useState('');
   const [editListingPrice, setEditListingPrice] = useState('');
   const [editCommissionType, setEditCommissionType] = useState<CommissionType>('percent');
   const [editCommissionValue, setEditCommissionValue] = useState('5');
   const [editLicensePlate, setEditLicensePlate] = useState('');
+  const [editHighlightOptions, setEditHighlightOptions] = useState<string[]>([]);
+  const [editExtraDescription, setEditExtraDescription] = useState('');
+  const [editFipeLookupLoading, setEditFipeLookupLoading] = useState(false);
+  const [editFipeLookupNotice, setEditFipeLookupNotice] = useState<{
+    tone: 'success' | 'info' | 'error';
+    text: string;
+  } | null>(null);
+  const [editFipeAlternatives, setEditFipeAlternatives] = useState<FipeLookupCandidate[]>([]);
+  const editInitialIdentityRef = useRef<{
+    id: string;
+    brand: string;
+    model: string;
+    version: string;
+    year: string;
+  } | null>(null);
+  const editFipeAbortRef = useRef<AbortController | null>(null);
 
   // Inline real bank approval editing for leads
   const [editingLeadId, setEditingLeadId] = useState<string | null>(null);
@@ -187,6 +230,7 @@ export function BrokerPanelView({
   const [newFuel, setNewFuel] = useState<'Flex' | 'Gasolina' | 'Híbrido' | 'Diesel'>('Flex');
   const [newBody, setNewBody] = useState<BodyType>('SUV');
   const [newLicensePlate, setNewLicensePlate] = useState('');
+  const [newHighlightOptions, setNewHighlightOptions] = useState<string[]>([]);
   const [newDescription, setNewDescription] = useState('');
   const [newOwnerName, setNewOwnerName] = useState('Estoque Classificados Paraíso-TO');
   const [newOwnerPhone, setNewOwnerPhone] = useState(profile.whatsappNumber);
@@ -204,6 +248,12 @@ export function BrokerPanelView({
   const [isProtectingPhotos, setIsProtectingPhotos] = useState(false);
   const [isOptimizingQuickPhotos, setIsOptimizingQuickPhotos] = useState(false);
   const [quickAddStatus, setQuickAddStatus] = useState<string | null>(null);
+  const [isLookingUpNewFipe, setIsLookingUpNewFipe] = useState(false);
+  const [newFipeLookupNotice, setNewFipeLookupNotice] = useState<{
+    tone: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const [newFipeAlternatives, setNewFipeAlternatives] = useState<FipeLookupCandidate[]>([]);
 
   // Stock import (.zip / .json clean-dealer-stock-v1)
   const stockImportInputRef = useRef<HTMLInputElement | null>(null);
@@ -414,27 +464,259 @@ export function BrokerPanelView({
   };
 
   const startEditingCommission = (v: Vehicle) => {
+    editFipeAbortRef.current?.abort();
     setEditingVehicleId(v.id);
+    setEditBrand(v.brand);
+    setEditModel(v.model);
+    setEditVersion(v.version || '');
+    setEditYear(String(v.year));
     setEditFipePrice(String(v.fipePrice));
     setEditListingPrice(String(calculateListingPrice(v)));
     setEditCommissionType(v.commissionType);
     setEditCommissionValue(String(v.commissionValue));
     setEditLicensePlate(v.licensePlate || '');
+    const split = splitHighlightsAndExtraText(v.highlights || []);
+    setEditHighlightOptions(split.selectedOptions);
+    setEditExtraDescription(split.extraText);
+    setEditFipeLookupLoading(false);
+    setEditFipeLookupNotice(null);
+    setEditFipeAlternatives([]);
+    editInitialIdentityRef.current = {
+      id: v.id,
+      brand: v.brand,
+      model: v.model,
+      version: v.version || '',
+      year: String(v.year),
+    };
+  };
+
+  const fetchFipeQuote = async (
+    params: {
+      brand: string;
+      model: string;
+      version?: string;
+      year: number;
+      bodyType?: BodyType;
+      fuel?: Vehicle['fuel'];
+    },
+    signal?: AbortSignal
+  ): Promise<{ match: FipeLookupCandidate; alternatives: FipeLookupCandidate[] }> => {
+    const response = await fetch('/api/fipe/lookup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+      signal,
+    });
+    const payload = (await response.json().catch(() => ({}))) as {
+      error?: string;
+      match?: FipeLookupCandidate;
+      alternatives?: FipeLookupCandidate[];
+    };
+    if (!response.ok || !payload.match) {
+      throw new Error(payload.error || 'Não foi possível localizar esse veículo na Tabela FIPE.');
+    }
+    return {
+      match: payload.match,
+      alternatives: payload.alternatives ?? [payload.match],
+    };
+  };
+
+  const handleLookupEditFipe = async (vehicle: Vehicle, isAuto = false) => {
+    const brandVal = editBrand.trim();
+    const modelVal = editModel.trim();
+    const versionVal = editVersion.trim();
+    const yearNum = Math.round(Number(editYear));
+
+    if (!brandVal && !modelVal) {
+      if (!isAuto) {
+        setEditFipeLookupNotice({
+          tone: 'error',
+          text: 'Informe o nome/marca ou modelo para buscar na FIPE.',
+        });
+      }
+      return;
+    }
+    if (!Number.isFinite(yearNum) || yearNum < 1950 || yearNum > 2030) {
+      if (!isAuto) {
+        setEditFipeLookupNotice({
+          tone: 'error',
+          text: 'Informe um ano válido com 4 dígitos (ex.: 2020) para buscar a FIPE.',
+        });
+      }
+      return;
+    }
+
+    editFipeAbortRef.current?.abort();
+    const controller = new AbortController();
+    editFipeAbortRef.current = controller;
+
+    setEditFipeLookupLoading(true);
+    setEditFipeLookupNotice({
+      tone: 'info',
+      text: 'Consultando Tabela FIPE atualizada...',
+    });
+
+    try {
+      const { match, alternatives } = await fetchFipeQuote(
+        {
+          brand: brandVal,
+          model: modelVal,
+          version: versionVal,
+          year: yearNum,
+          bodyType: vehicle.bodyType,
+          fuel: vehicle.fuel,
+        },
+        controller.signal
+      );
+      if (controller.signal.aborted) return;
+
+      setEditFipePrice(String(match.fipePrice));
+      setEditFipeAlternatives(alternatives);
+      setEditFipeLookupNotice({
+        tone: 'success',
+        text: `FIPE: ${match.brandName} ${match.modelName} (${match.modelYear} · ${match.fuel}) — ${formatBRL(match.fipePrice)}${match.referenceMonth ? ` · Ref. ${match.referenceMonth}` : ''}`,
+      });
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setEditFipeAlternatives([]);
+      setEditFipeLookupNotice({
+        tone: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível consultar a Tabela FIPE agora.',
+      });
+    } finally {
+      if (!controller.signal.aborted) {
+        setEditFipeLookupLoading(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!editingVehicleId) return;
+    const initial = editInitialIdentityRef.current;
+    if (
+      initial &&
+      initial.id === editingVehicleId &&
+      initial.brand === editBrand &&
+      initial.model === editModel &&
+      initial.version === editVersion &&
+      initial.year === editYear
+    ) {
+      return;
+    }
+
+    const yearNum = Math.round(Number(editYear));
+    const combinedLen = `${editBrand} ${editModel}`.trim().length;
+    if (
+      combinedLen < 3 ||
+      editYear.trim().length !== 4 ||
+      !Number.isFinite(yearNum) ||
+      yearNum < 1950 ||
+      yearNum > 2030
+    ) {
+      return;
+    }
+
+    const targetVehicle = vehiclesRef.current.find((item) => item.id === editingVehicleId);
+    if (!targetVehicle) return;
+
+    const timer = setTimeout(() => {
+      void handleLookupEditFipe(targetVehicle, true);
+    }, 750);
+
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingVehicleId, editBrand, editModel, editVersion, editYear]);
+
+  const handleLookupNewCarFipe = async () => {
+    const brandVal = newBrand.trim();
+    const modelVal = newModel.trim();
+    const yearNum = Math.round(Number(newYear));
+
+    if (!brandVal && !modelVal) {
+      setNewFipeLookupNotice({
+        tone: 'error',
+        text: 'Preencha Marca e Modelo antes de puxar a FIPE.',
+      });
+      return;
+    }
+    if (!Number.isFinite(yearNum) || yearNum < 1950 || yearNum > 2030) {
+      setNewFipeLookupNotice({
+        tone: 'error',
+        text: 'Informe um ano válido (ex.: 2023) para puxar a FIPE.',
+      });
+      return;
+    }
+
+    setIsLookingUpNewFipe(true);
+    setNewFipeLookupNotice(null);
+    try {
+      const { match, alternatives } = await fetchFipeQuote({
+        brand: brandVal,
+        model: modelVal,
+        version: newVersion.trim(),
+        year: yearNum,
+        bodyType: newBody,
+        fuel: newFuel,
+      });
+      setNewFipePrice(String(match.fipePrice));
+      setNewFipeAlternatives(alternatives);
+      setNewFipeLookupNotice({
+        tone: 'success',
+        text: `FIPE: ${match.modelName} (${match.modelYear}) — ${formatBRL(match.fipePrice)}`,
+      });
+    } catch (err) {
+      setNewFipeAlternatives([]);
+      setNewFipeLookupNotice({
+        tone: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível consultar a Tabela FIPE.',
+      });
+    } finally {
+      setIsLookingUpNewFipe(false);
+    }
   };
 
   const saveCommissionEdit = (id: string) => {
+    const brand = editBrand.trim();
+    const model = editModel.trim();
+    const year = Math.round(Number(editYear));
     const fipe = Math.max(0, Number(editFipePrice) || 0);
     const listing = Math.max(0, Number(editListingPrice) || 0);
-    if (fipe <= 0 || listing <= 0) return;
+    if (!brand || !model || !Number.isFinite(year) || year < 1940 || year > 2030 || listing <= 0) {
+      setEditFipeLookupNotice({
+        tone: 'error',
+        text: 'Preencha Marca, Modelo, Ano válido e Valor do anúncio antes de salvar.',
+      });
+      return;
+    }
+    editFipeAbortRef.current?.abort();
+    const mergedHighlights = mergeHighlightsAndExtraText(
+      editHighlightOptions,
+      editExtraDescription
+    );
     onUpdateVehicleCommission(
       id,
       editCommissionType,
       Math.max(0, Number(editCommissionValue) || 0),
       fipe,
       listing,
-      editLicensePlate
+      editLicensePlate,
+      {
+        brand,
+        model,
+        version: editVersion.trim(),
+        year,
+        highlights: mergedHighlights,
+      }
     );
     setEditingVehicleId(null);
+    setEditFipeLookupNotice(null);
+    setEditFipeAlternatives([]);
   };
 
   const startEditingLeadApproval = (lead: BuyerLead) => {
@@ -1281,10 +1563,10 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
     const acceptsTradeIn = newNegotiationPref === 'troca_moto_carro';
     const parsedTradeMax = acceptsTradeIn ? Math.max(0, Number(newTradeInMax) || 0) : undefined;
-    const customHighlights = newDescription
-      .split('\n')
-      .map((line) => line.replace(/^[-•*]\s*/, '').trim())
-      .filter(Boolean);
+    const customHighlights = mergeHighlightsAndExtraText(
+      newHighlightOptions,
+      newDescription
+    );
 
     onAddVehicleManually({
       brand: newBrand.trim(),
@@ -1326,11 +1608,14 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
     setNewKm('');
     setNewColor('');
     setNewLicensePlate('');
+    setNewHighlightOptions([]);
     setNewDescription('');
     setNewFipePrice('');
     setNewListingPrice('');
     setNewPhotos([]);
     setQuickAddStatus(null);
+    setNewFipeLookupNotice(null);
+    setNewFipeAlternatives([]);
     setNewHasInspection(false);
     setAddCarOpen(false);
   };
@@ -1470,11 +1755,15 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           </button>
           <button
             type="button"
-            onClick={() => setAddCarOpen(true)}
+            onClick={() => {
+              if (vehicleTypeFilter === 'motos') setNewBody('Moto');
+              else if (vehicleTypeFilter === 'cars' && newBody === 'Moto') setNewBody('SUV');
+              setAddCarOpen(true);
+            }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2.5 sm:py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            Novo veículo
+            Adicionar carro ou moto
           </button>
         </div>
       </div>
@@ -1595,8 +1884,31 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
             className="hidden"
           />
 
-          {/* Top Control Bar: Search + Selective Carros/Motos + Status + Batch Tools */}
+          {/* Top Control Bar: Primary Add Car/Moto Bar Above Search + Selective Carros/Motos + Status */}
           <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+              <div>
+                <h2 className="font-display text-base font-bold text-slate-950">
+                  Catálogo do estoque ({vehicles.length})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Adicione um carro ou moto novo ou pesquise abaixo para editar fotos, nome, ano e FIPE.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (vehicleTypeFilter === 'motos') setNewBody('Moto');
+                  else if (vehicleTypeFilter === 'cars' && newBody === 'Moto') setNewBody('SUV');
+                  setAddCarOpen(true);
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                Adicionar carro ou moto
+              </button>
+            </div>
+
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="relative flex-1 max-w-xl">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1920,83 +2232,231 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                       </div>
                     </div>
 
-                    {/* Inline Price / Commission / Private Plate Editor */}
+                    {/* Inline Name, Model, Year, Auto FIPE, Price, Commission & Private Plate Editor */}
                     {isEditing && (
-                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                        <div>
-                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                            Anúncio (R$)
-                          </label>
-                          <input
-                            type="number"
-                            value={editListingPrice}
-                            onChange={(e) => setEditListingPrice(e.target.value)}
-                            className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                            FIPE (R$)
-                          </label>
-                          <input
-                            type="number"
-                            value={editFipePrice}
-                            onChange={(e) => setEditFipePrice(e.target.value)}
-                            className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                            Comissão
-                          </label>
-                          <div className="flex items-center gap-1">
-                            <select
-                              aria-label="Tipo de comissão"
-                              value={editCommissionType}
-                              onChange={(e) =>
-                                setEditCommissionType(e.target.value as CommissionType)
-                              }
-                              className="px-1.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
-                            >
-                              <option value="percent">%</option>
-                              <option value="fixed">R$</option>
-                            </select>
+                      <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5">
+                          <div className="sm:col-span-3">
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                              Marca / Nome
+                            </label>
+                            <input
+                              type="text"
+                              value={editBrand}
+                              onChange={(e) => setEditBrand(e.target.value)}
+                              placeholder="Ex.: Volkswagen, Toyota"
+                              className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                            />
+                          </div>
+                          <div className="sm:col-span-4">
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                              Modelo
+                            </label>
+                            <input
+                              type="text"
+                              value={editModel}
+                              onChange={(e) => setEditModel(e.target.value)}
+                              placeholder="Ex.: Santana 1.8, Corolla"
+                              className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                            />
+                          </div>
+                          <div className="sm:col-span-3">
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                              Versão (opcional)
+                            </label>
+                            <input
+                              type="text"
+                              value={editVersion}
+                              onChange={(e) => setEditVersion(e.target.value)}
+                              placeholder="Ex.: XEi 2.0 Aut."
+                              className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                              Ano
+                            </label>
                             <input
                               type="number"
-                              value={editCommissionValue}
-                              onChange={(e) => setEditCommissionValue(e.target.value)}
-                              className="w-full px-2 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
+                              min={1950}
+                              max={2030}
+                              value={editYear}
+                              onChange={(e) => setEditYear(e.target.value)}
+                              placeholder="2020"
+                              className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
                             />
                           </div>
                         </div>
-                        <div>
-                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                            Placa privada
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                              Anúncio (R$)
+                            </label>
+                            <input
+                              type="number"
+                              value={editListingPrice}
+                              onChange={(e) => setEditListingPrice(e.target.value)}
+                              className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                          <div>
+                            <div className="flex items-center justify-between gap-1 mb-1">
+                              <label className="block text-[11px] font-medium text-slate-600">
+                                FIPE (R$)
+                              </label>
+                              <button
+                                type="button"
+                                disabled={editFipeLookupLoading}
+                                onClick={() => void handleLookupEditFipe(v, false)}
+                                title="Buscar valor atualizado na Tabela FIPE usando marca, modelo e ano"
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:text-blue-800 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                              >
+                                {editFipeLookupLoading ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Search className="w-3 h-3" />
+                                )}
+                                Puxar FIPE
+                              </button>
+                            </div>
+                            <input
+                              type="number"
+                              value={editFipePrice}
+                              onChange={(e) => setEditFipePrice(e.target.value)}
+                              className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                              Comissão
+                            </label>
+                            <div className="flex items-center gap-1">
+                              <select
+                                aria-label="Tipo de comissão"
+                                value={editCommissionType}
+                                onChange={(e) =>
+                                  setEditCommissionType(e.target.value as CommissionType)
+                                }
+                                className="px-1.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
+                              >
+                                <option value="percent">%</option>
+                                <option value="fixed">R$</option>
+                              </select>
+                              <input
+                                type="number"
+                                value={editCommissionValue}
+                                onChange={(e) => setEditCommissionValue(e.target.value)}
+                                className="w-full px-2 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                              Placa privada
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={8}
+                              value={editLicensePlate}
+                              onChange={(e) => setEditLicensePlate(e.target.value.toUpperCase())}
+                              placeholder="ABC1D23"
+                              className="w-full px-2.5 py-1.5 text-xs font-mono uppercase bg-white border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                        </div>
+
+                        {editFipeLookupNotice && (
+                          <div
+                            className={`px-2.5 py-2 rounded-lg border text-[11px] leading-snug ${
+                              editFipeLookupNotice.tone === 'success'
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                                : editFipeLookupNotice.tone === 'error'
+                                  ? 'bg-red-50 border-red-200 text-red-900'
+                                  : 'bg-blue-50 border-blue-200 text-blue-900'
+                            }`}
+                          >
+                            {editFipeLookupNotice.text}
+                          </div>
+                        )}
+
+                        {editFipeAlternatives.length > 1 && (
+                          <div className="space-y-1">
+                            <p className="text-[11px] font-medium text-slate-600">
+                              Outras versões encontradas na FIPE para {editYear}:
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {editFipeAlternatives.map((alt) => {
+                                const isCurrent = Number(editFipePrice) === alt.fipePrice;
+                                return (
+                                  <button
+                                    key={alt.fipeCode + alt.modelName}
+                                    type="button"
+                                    onClick={() => {
+                                      setEditFipePrice(String(alt.fipePrice));
+                                      setEditFipeLookupNotice({
+                                        tone: 'success',
+                                        text: `FIPE selecionada: ${alt.brandName} ${alt.modelName} (${alt.modelYear} · ${alt.fuel}) — ${formatBRL(alt.fipePrice)}${alt.referenceMonth ? ` · Ref. ${alt.referenceMonth}` : ''}`,
+                                      });
+                                    }}
+                                    className={`px-2 py-1 text-[11px] rounded-md border transition-colors cursor-pointer ${
+                                      isCurrent
+                                        ? 'bg-blue-700 text-white border-blue-700 font-semibold'
+                                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                                    }`}
+                                  >
+                                    {alt.modelName} ·{' '}
+                                    <span className="font-mono tabular-nums">
+                                      {formatBRL(alt.fipePrice)}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="pt-2 border-t border-slate-200 space-y-2">
+                          <label className="block text-[11px] font-medium text-slate-600">
+                            Descrição e itens do veículo (marque as caixinhas)
                           </label>
-                          <input
-                            type="text"
-                            maxLength={8}
-                            value={editLicensePlate}
-                            onChange={(e) => setEditLicensePlate(e.target.value.toUpperCase())}
-                            placeholder="ABC1D23"
-                            className="w-full px-2.5 py-1.5 text-xs font-mono uppercase bg-white border border-slate-300 rounded-lg"
+                          <VehicleHighlightsCheckboxes
+                            compact
+                            selected={editHighlightOptions}
+                            onChange={setEditHighlightOptions}
+                          />
+                          <textarea
+                            rows={2}
+                            value={editExtraDescription}
+                            onChange={(e) => setEditExtraDescription(e.target.value)}
+                            placeholder="Observações extras (1 item por linha, opcional)"
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg resize-y"
                           />
                         </div>
-                        <div className="col-span-2 sm:col-span-4 flex items-center justify-end gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={() => setEditingVehicleId(null)}
-                            className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
-                          >
-                            Cancelar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => saveCommissionEdit(v.id)}
-                            className="px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
-                          >
-                            Salvar valores
-                          </button>
+
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <span className="text-[11px] text-slate-500">
+                            Ao mudar marca, modelo ou ano, a FIPE atualiza automaticamente.
+                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                editFipeAbortRef.current?.abort();
+                                setEditingVehicleId(null);
+                              }}
+                              className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                            >
+                              Cancelar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => saveCommissionEdit(v.id)}
+                              className="px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer whitespace-nowrap"
+                            >
+                              Salvar alterações
+                            </button>
+                          </div>
                         </div>
                       </div>
                     )}
@@ -2209,9 +2669,9 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                           onClick={() =>
                             isEditing ? setEditingVehicleId(null) : startEditingCommission(v)
                           }
-                          className="px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors cursor-pointer"
+                          className="px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
                         >
-                          {isEditing ? 'Fechar edição' : 'Editar valores'}
+                          {isEditing ? 'Fechar edição' : 'Editar veículo'}
                         </button>
                       </div>
 
@@ -3055,26 +3515,48 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 </div>
               </div>
 
-              {/* Simple Description / Highlights */}
-              <div>
-                <label htmlFor="m-desc" className="block text-xs font-medium text-slate-700 mb-1">
-                  Descrição rápida / equipamentos (1 item por linha)
+              {/* Checkboxes + Extra Description / Highlights */}
+              <div className="space-y-2.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Descrição e itens do veículo (marque as caixinhas)
+                </label>
+                <VehicleHighlightsCheckboxes
+                  selected={newHighlightOptions}
+                  onChange={setNewHighlightOptions}
+                />
+                <label htmlFor="m-desc" className="block text-xs font-medium text-slate-700 pt-1">
+                  Observações extras (opcional, 1 item por linha)
                 </label>
                 <textarea
                   id="m-desc"
-                  rows={3}
+                  rows={2}
                   value={newDescription}
                   onChange={(e) => setNewDescription(e.target.value)}
-                  placeholder={'Ex.:\nAr-condicionado digital, direção elétrica e multimídia\nBancos em couro, câmera de ré e rodas de liga leve'}
+                  placeholder={'Ex.:\nBancos em couro, câmera de ré e rodas de liga leve\nÚnico dono, revisado'}
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg resize-y"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label htmlFor="m-fipe" className="block text-xs font-medium text-slate-700 mb-1">
-                    Tabela FIPE (opcional)
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label htmlFor="m-fipe" className="block text-xs font-medium text-slate-700">
+                      Tabela FIPE (opcional)
+                    </label>
+                    <button
+                      type="button"
+                      disabled={isLookingUpNewFipe}
+                      onClick={() => void handleLookupNewCarFipe()}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:text-blue-800 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                    >
+                      {isLookingUpNewFipe ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Search className="w-3 h-3" />
+                      )}
+                      Puxar FIPE
+                    </button>
+                  </div>
                   <input
                     id="m-fipe"
                     type="number"
@@ -3115,6 +3597,47 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                   </select>
                 </div>
               </div>
+
+              {(newFipeLookupNotice || newFipeAlternatives.length > 1) && (
+                <div className="space-y-2">
+                  {newFipeLookupNotice && (
+                    <p
+                      className={`text-xs px-3 py-2 rounded-lg border ${
+                        newFipeLookupNotice.tone === 'success'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                          : 'bg-red-50 border-red-200 text-red-900'
+                      }`}
+                    >
+                      {newFipeLookupNotice.text}
+                    </p>
+                  )}
+                  {newFipeAlternatives.length > 1 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {newFipeAlternatives.map((alt) => (
+                        <button
+                          key={alt.fipeCode + alt.modelName}
+                          type="button"
+                          onClick={() => {
+                            setNewFipePrice(String(alt.fipePrice));
+                            setNewFipeLookupNotice({
+                              tone: 'success',
+                              text: `FIPE: ${alt.modelName} (${alt.modelYear}) — ${formatBRL(alt.fipePrice)}`,
+                            });
+                          }}
+                          className={`px-2 py-1 text-[11px] rounded-md border transition-colors cursor-pointer ${
+                            Number(newFipePrice) === alt.fipePrice
+                              ? 'bg-blue-700 text-white border-blue-700 font-semibold'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                          }`}
+                        >
+                          {alt.modelName} ·{' '}
+                          <span className="font-mono tabular-nums">{formatBRL(alt.fipePrice)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Optional Collapsible Owner & Commission Details */}
               <details className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">

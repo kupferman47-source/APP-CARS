@@ -312,22 +312,38 @@ export default function App() {
     commissionValue: number,
     fipePrice: number,
     listingPrice: number,
-    licensePlate?: string
+    licensePlate?: string,
+    details?: {
+      brand?: string;
+      model?: string;
+      version?: string;
+      year?: number;
+      highlights?: string[];
+    }
   ) => {
-    setVehicles((prev) =>
-      prev.map((v) =>
-        v.id === id
-          ? {
-              ...v,
-              commissionType,
-              commissionValue,
-              fipePrice,
-              listingPrice: Math.max(0, listingPrice),
-              licensePlate: licensePlate !== undefined ? licensePlate.trim().toUpperCase() || undefined : v.licensePlate,
-            }
-          : v
-      )
-    );
+    hasMutatedVehiclesRef.current = true;
+    const applyPatch = (v: Vehicle): Vehicle => ({
+      ...v,
+      brand: details?.brand?.trim() ? details.brand.trim() : v.brand,
+      model: details?.model?.trim() ? details.model.trim() : v.model,
+      version: details?.version !== undefined ? details.version.trim() : v.version,
+      year:
+        details?.year !== undefined && Number.isFinite(details.year) && details.year >= 1940
+          ? Math.round(details.year)
+          : v.year,
+      highlights: details?.highlights !== undefined ? details.highlights : v.highlights,
+      commissionType,
+      commissionValue,
+      fipePrice,
+      listingPrice: Math.max(0, listingPrice),
+      licensePlate:
+        licensePlate !== undefined
+          ? licensePlate.trim().toUpperCase() || undefined
+          : v.licensePlate,
+    });
+
+    setVehicles((prev) => prev.map((v) => (v.id === id ? applyPatch(v) : v)));
+    setSelectedVehicle((prev) => (prev && prev.id === id ? applyPatch(prev) : prev));
   };
 
   const handleUpdateVehiclePhotos = (id: string, photos: VehiclePhoto[]) => {

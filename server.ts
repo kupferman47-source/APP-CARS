@@ -1084,6 +1084,370 @@ Regras obrigatórias:
     }
   });
 
+  // Official Tabela FIPE lookup (carros / motos / caminhoes) with 30-minute in-memory cache
+  const FIPE_BASE = 'https://parallelum.com.br/fipe/api/v1';
+  const FIPE_CACHE_TTL_MS = 30 * 60 * 1000;
+  const fipeCache = new Map<string, { data: unknown; expiresAt: number }>();
+
+  async function fetchFipeJson<T>(url: string): Promise<T> {
+    const now = Date.now();
+    const cached = fipeCache.get(url);
+    if (cached && cached.expiresAt > now) {
+      return cached.data as T;
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 9000);
+    try {
+      const resp = await fetch(url, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      if (!resp.ok) {
+        throw new Error(`FIPE HTTP ${resp.status}`);
+      }
+      const json = (await resp.json()) as T;
+      if (fipeCache.size > 400) {
+        const firstKey = fipeCache.keys().next().value;
+        if (firstKey) fipeCache.delete(firstKey);
+      }
+      fipeCache.set(url, { data: json, expiresAt: now + FIPE_CACHE_TTL_MS });
+      return json;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  function normalizeFipeStr(raw: string): string {
+    return raw
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/(\d),(\d)/g, '$1.$2')
+      .replace(/[^a-z0-9.]+/g, ' ')
+      .trim();
+  }
+
+  function tokenizeFipeStr(raw: string): string[] {
+    return normalizeFipeStr(raw)
+      .split(/\s+/)
+      .filter(Boolean);
+  }
+
+  function parseFipeBrl(valorStr: string): number {
+    const cleaned = valorStr
+      .replace(/[^\d.,]/g, '')
+      .replace(/\./g, '')
+      .replace(',', '.');
+    const num = Number(cleaned);
+    return Number.isFinite(num) ? Math.round(num) : 0;
+  }
+
+  const BRAND_ALIAS_MAP: Record<string, string[]> = {
+    vw: ['vw - volkswagen', 'volkswagen'],
+    volks: ['vw - volkswagen', 'volkswagen'],
+    volkswagen: ['vw - volkswagen', 'volkswagen'],
+    gm: ['gm - chevrolet', 'chevrolet'],
+    chevrolet: ['gm - chevrolet', 'chevrolet'],
+    chevy: ['gm - chevrolet', 'chevrolet'],
+    chery: ['caoa chery', 'caoa chery/chery', 'chery'],
+    caoa: ['caoa chery', 'caoa chery/chery'],
+    mercedes: ['mercedes-benz'],
+    kia: ['kia motors'],
+    land: ['land rover'],
+    harley: ['harley-davidson'],
+    royal: ['royal enfield'],
+    citroen: ['citroen'],
+    peugeot: ['peugeot'],
+    renault: ['renault'],
+    hyundai: ['hyundai'],
+    toyota: ['toyota'],
+    honda: ['honda'],
+    fiat: ['fiat'],
+    ford: ['ford'],
+    jeep: ['jeep'],
+    nissan: ['nissan'],
+    mitsubishi: ['mitsubishi'],
+    yamaha: ['yamaha'],
+    suzuki: ['suzuki'],
+    bmw: ['bmw'],
+    audi: ['audi'],
+    byd: ['byd'],
+    gwm: ['gwm'],
+    ram: ['ram'],
+  };
+
+  app.post('/api/fipe/lookup', async (req, res) => {
+    try {
+      const { brand, model, version, year, bodyType, fuel } = req.body ?? {};
+      const rawBrand = typeof brand === 'string' ? brand.trim() : '';
+      const rawModel = typeof model === 'string' ? model.trim() : '';
+      const rawVersion = typeof version === 'string' ? version.trim() : '';
+      const parsedYear = Number(year);
+      const targetYear =
+        Number.isFinite(parsedYear) && parsedYear >= 1950 && parsedYear <= 2030
+          ? Math.round(parsedYear)
+          : 0;
+
+      if (!rawBrand && !rawModel) {
+        return res.status(400).json({ error: 'Informe o nome/marca ou modelo do veículo.' });
+      }
+      if (!targetYear) {
+        return res.status(400).json({ error: 'Informe um ano válido (ex.: 2020) para buscar a FIPE.' });
+      }
+
+      const fipeType =
+        bodyType === 'Moto'
+          ? 'motos'
+          : bodyType === 'Caminhão'
+            ? 'caminhoes'
+            : 'carros';
+
+      const marcas = await fetchFipeJson<Array<{ codigo: string; nome: string }>>(
+        `${FIPE_BASE}/${fipeType}/marcas`
+      );
+
+      const normBrand = normalizeFipeStr(rawBrand);
+      const combinedNorm = normalizeFipeStr(`${rawBrand} ${rawModel}`);
+
+      const findBrandMatch = (
+        inputNorm: string
+      ): { codigo: string; nome: string; consumedTokens: string[] } | null => {
+        if (!inputNorm) return null;
+        const inputTokens = inputNorm.split(/\s+/).filter(Boolean);
+
+        // 1. Exact or alias match on the brand field
+        for (const m of marcas) {
+          const mNorm = normalizeFipeStr(m.nome);
+          if (mNorm === inputNorm) {
+            return { ...m, consumedTokens: tokenizeFipeStr(m.nome) };
+          }
+          const aliases = BRAND_ALIAS_MAP[inputNorm];
+          if (aliases && aliases.some((a) => normalizeFipeStr(a) === mNorm)) {
+            return { ...m, consumedTokens: [inputNorm, ...tokenizeFipeStr(m.nome)] };
+          }
+        }
+
+        // 2. Token/alias match (preferring first token matching brand)
+        for (const tok of inputTokens) {
+          const aliases = BRAND_ALIAS_MAP[tok];
+          if (aliases) {
+            const matched = marcas.find((m) =>
+              aliases.some((a) => normalizeFipeStr(a) === normalizeFipeStr(m.nome))
+            );
+            if (matched) {
+              return { ...matched, consumedTokens: [tok, ...tokenizeFipeStr(matched.nome)] };
+            }
+          }
+          if (tok.length >= 3) {
+            const matched = marcas.find((m) => {
+              const mTokens = tokenizeFipeStr(m.nome);
+              return mTokens.includes(tok) || normalizeFipeStr(m.nome) === tok;
+            });
+            if (matched) {
+              return { ...matched, consumedTokens: [tok, ...tokenizeFipeStr(matched.nome)] };
+            }
+          }
+        }
+
+        // 3. Substring fallback
+        for (const m of marcas) {
+          const mNorm = normalizeFipeStr(m.nome);
+          if (mNorm.length >= 3 && (inputNorm.includes(mNorm) || mNorm.includes(inputNorm))) {
+            return { ...m, consumedTokens: tokenizeFipeStr(m.nome) };
+          }
+        }
+        return null;
+      };
+
+      const matchedBrand = findBrandMatch(normBrand) || findBrandMatch(combinedNorm);
+      if (!matchedBrand) {
+        return res.status(404).json({
+          error: `Marca "${rawBrand || rawModel}" não encontrada na Tabela FIPE (${fipeType}).`,
+        });
+      }
+
+      const modelosResp = await fetchFipeJson<{
+        modelos: Array<{ codigo: number; nome: string }>;
+      }>(`${FIPE_BASE}/${fipeType}/marcas/${matchedBrand.codigo}/modelos`);
+
+      const consumedSet = new Set(matchedBrand.consumedTokens);
+      let modelTokens = tokenizeFipeStr(rawModel).filter((t) => !consumedSet.has(t));
+      if (modelTokens.length === 0) {
+        modelTokens = tokenizeFipeStr(`${rawBrand} ${rawModel}`).filter((t) => !consumedSet.has(t));
+      }
+      const versionTokens = tokenizeFipeStr(rawVersion).filter(
+        (t) => !consumedSet.has(t) && !modelTokens.includes(t)
+      );
+
+      if (modelTokens.length === 0) {
+        return res.status(400).json({
+          error: 'Informe também o modelo do veículo (ex.: Gol 1.6, Corolla, CG 160).',
+        });
+      }
+
+      const scoredModels = modelosResp.modelos
+        .map((m) => {
+          const fTokens = tokenizeFipeStr(m.nome);
+          const fNorm = fTokens.join(' ');
+          let matchedCount = 0;
+          let score = 0;
+
+          modelTokens.forEach((qt, idx) => {
+            if (fTokens.includes(qt)) {
+              matchedCount += 1;
+              score += idx === 0 && fTokens[0] === qt ? 40 : 28;
+            } else if (qt.length >= 2 && fTokens.some((ft) => ft.startsWith(qt) || ft.includes(qt))) {
+              matchedCount += 1;
+              score += idx === 0 && fTokens[0]?.startsWith(qt) ? 26 : 16;
+            } else if (qt.length >= 3 && fNorm.includes(qt)) {
+              matchedCount += 1;
+              score += 12;
+            } else {
+              score -= 12;
+            }
+          });
+
+          if (matchedCount === modelTokens.length) {
+            score += 45;
+          }
+
+          for (const vt of versionTokens) {
+            if (fTokens.includes(vt)) {
+              score += 14;
+            } else if (vt.length >= 2 && fTokens.some((ft) => ft.startsWith(vt))) {
+              score += 7;
+            }
+          }
+
+          score -= fTokens.length * 0.4;
+          return { model: m, matchedCount, score };
+        })
+        .filter((entry) => entry.matchedCount > 0 && entry.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 6);
+
+      if (scoredModels.length === 0) {
+        return res.status(404).json({
+          error: `Nenhum modelo parecido com "${rawModel}" encontrado na FIPE para ${matchedBrand.nome}.`,
+        });
+      }
+
+      const fuelNorm = typeof fuel === 'string' ? normalizeFipeStr(fuel) : '';
+
+      const yearsChecks = await Promise.allSettled(
+        scoredModels.slice(0, 5).map(async (entry) => {
+          const anos = await fetchFipeJson<Array<{ codigo: string; nome: string }>>(
+            `${FIPE_BASE}/${fipeType}/marcas/${matchedBrand.codigo}/modelos/${entry.model.codigo}/anos`
+          );
+          const matchingAnos = anos.filter(
+            (a) =>
+              a.codigo.startsWith(`${targetYear}-`) ||
+              a.nome.trim().startsWith(String(targetYear))
+          );
+          if (matchingAnos.length === 0) {
+            return { entry, selectedAno: null as { codigo: string; nome: string } | null, anos };
+          }
+          let chosen = matchingAnos[0];
+          if (matchingAnos.length > 1 && fuelNorm) {
+            const byFuel = matchingAnos.find((a) => normalizeFipeStr(a.nome).includes(fuelNorm));
+            if (byFuel) chosen = byFuel;
+          }
+          return { entry, selectedAno: chosen, anos };
+        })
+      );
+
+      const validMatches: Array<{
+        entry: (typeof scoredModels)[number];
+        selectedAno: { codigo: string; nome: string };
+      }> = [];
+      const fallbackYears = new Set<string>();
+
+      for (const r of yearsChecks) {
+        if (r.status !== 'fulfilled') continue;
+        if (r.value.selectedAno) {
+          validMatches.push({
+            entry: r.value.entry,
+            selectedAno: r.value.selectedAno,
+          });
+        } else {
+          for (const a of r.value.anos.slice(0, 8)) {
+            const y = a.codigo.split('-')[0];
+            if (y && y !== '32000') fallbackYears.add(y);
+          }
+        }
+      }
+
+      if (validMatches.length === 0) {
+        const availableHint =
+          fallbackYears.size > 0
+            ? ` Anos encontrados para modelos parecidos: ${Array.from(fallbackYears).slice(0, 6).join(', ')}.`
+            : '';
+        return res.status(404).json({
+          error: `Não encontramos "${rawModel}" ano ${targetYear} na Tabela FIPE de ${matchedBrand.nome}.${availableHint}`,
+        });
+      }
+
+      const detailResults = await Promise.allSettled(
+        validMatches.slice(0, 4).map(async (m) => {
+          const detail = await fetchFipeJson<{
+            Valor: string;
+            Marca: string;
+            Modelo: string;
+            AnoModelo: number;
+            Combustivel: string;
+            CodigoFipe: string;
+            MesReferencia: string;
+          }>(
+            `${FIPE_BASE}/${fipeType}/marcas/${matchedBrand.codigo}/modelos/${m.entry.model.codigo}/anos/${m.selectedAno.codigo}`
+          );
+          return {
+            fipePrice: parseFipeBrl(detail.Valor),
+            fipeFormatted: detail.Valor,
+            fipeCode: detail.CodigoFipe,
+            referenceMonth: detail.MesReferencia?.trim() || '',
+            brandName: detail.Marca,
+            modelName: detail.Modelo,
+            modelYear: detail.AnoModelo,
+            fuel: detail.Combustivel,
+          };
+        })
+      );
+
+      const alternatives = detailResults
+        .filter(
+          (
+            r
+          ): r is PromiseFulfilledResult<{
+            fipePrice: number;
+            fipeFormatted: string;
+            fipeCode: string;
+            referenceMonth: string;
+            brandName: string;
+            modelName: string;
+            modelYear: number;
+            fuel: string;
+          }> => r.status === 'fulfilled' && r.value.fipePrice > 0
+        )
+        .map((r) => r.value);
+
+      if (alternatives.length === 0) {
+        return res.status(404).json({
+          error: 'Não foi possível obter o valor atualizado na Tabela FIPE.',
+        });
+      }
+
+      return res.json({
+        match: alternatives[0],
+        alternatives,
+      });
+    } catch (error) {
+      console.error('Error in /api/fipe/lookup:', error);
+      return res.status(502).json({
+        error: 'Não foi possível consultar a Tabela FIPE agora. Tente novamente em instantes.',
+      });
+    }
+  });
+
   const isProduction = process.env.NODE_ENV === 'production';
 
   if (!isProduction) {

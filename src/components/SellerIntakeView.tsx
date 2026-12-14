@@ -22,6 +22,10 @@ import {
   PhotoAngleUploader,
   type UploadedSlotPhoto,
 } from './PhotoAngleUploader';
+import {
+  mergeHighlightsAndExtraText,
+  VehicleHighlightsCheckboxes,
+} from './VehicleHighlightsCheckboxes';
 
 interface SellerIntakeViewProps {
   profile: BrokerProfile;
@@ -56,6 +60,7 @@ export function SellerIntakeView({
   const [ownerName, setOwnerName] = useState('');
   const [ownerPhone, setOwnerPhone] = useState('');
   const [notes, setNotes] = useState('');
+  const [selectedHighlightOptions, setSelectedHighlightOptions] = useState<string[]>([]);
   const [hasInspection, setHasInspection] = useState(false);
   const [negotiationPreference, setNegotiationPreference] =
     useState<NegotiationPreference>('troca_moto_carro');
@@ -138,10 +143,10 @@ export function SellerIntakeView({
     const finalListingPrice = parsedListingPrice;
 
     const { cleanedText } = sanitizePublicDescription(notes);
-    const parsedHighlights = cleanedText
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean);
+    const parsedHighlights = mergeHighlightsAndExtraText(
+      selectedHighlightOptions,
+      cleanedText
+    );
 
     const highlights =
       parsedHighlights.length > 0
@@ -206,6 +211,7 @@ export function SellerIntakeView({
     setMileage('');
     setColor('');
     setNotes('');
+    setSelectedHighlightOptions([]);
     setHasInspection(false);
     setPhotosBySlot({});
     setListingEditedManually(false);
@@ -694,19 +700,26 @@ export function SellerIntakeView({
                 />
               </div>
 
-              <div>
-                <label htmlFor="s-notes" className="block text-xs font-medium text-slate-700 mb-1">
-                  Detalhes do veículo <span className="text-slate-400 font-normal">(opcional)</span>
+              <div className="space-y-2.5">
+                <label className="block text-xs font-medium text-slate-700">
+                  Descrição e itens do veículo <span className="text-slate-400 font-normal">(marque as opções abaixo)</span>
+                </label>
+                <VehicleHighlightsCheckboxes
+                  selected={selectedHighlightOptions}
+                  onChange={setSelectedHighlightOptions}
+                />
+                <label htmlFor="s-notes" className="block text-xs font-medium text-slate-700 pt-1">
+                  Observações extras <span className="text-slate-400 font-normal">(opcional)</span>
                 </label>
                 <textarea
                   id="s-notes"
                   rows={2}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Ex.: Único dono, IPVA pago, pneus novos, revisões em dia..."
+                  placeholder="Ex.: Único dono, pneus novos, revisões na concessionária..."
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
                 />
-                <p className="text-[11px] text-slate-500 mt-1">
+                <p className="text-[11px] text-slate-500">
                   Para segurança da negociação, telefones, WhatsApp, @perfis e placas nas fotos ou no texto são ocultados automaticamente na vitrine.
                 </p>
               </div>
