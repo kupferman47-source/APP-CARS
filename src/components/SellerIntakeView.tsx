@@ -219,8 +219,8 @@ export function SellerIntakeView({
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-14 space-y-8">
-      {/* Compact Mobile Intro Header so laypeople immediately know where they are */}
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 lg:py-14 space-y-6 sm:space-y-8">
+      {/* Compact Mobile/Tablet Intro Header */}
       <div className="lg:hidden space-y-2">
         <p className="text-xs font-medium text-blue-700">
           Anúncio grátis · Carro ou Moto particular
@@ -233,8 +233,8 @@ export function SellerIntakeView({
         </p>
       </div>
 
-      {/* Main Split: On mobile, the registration form comes FIRST; on desktop, side-by-side */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+      {/* Main Split: On mobile/tablet, the registration form comes FIRST; on desktop, side-by-side */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-start">
         <div className="order-2 lg:order-1 lg:col-span-6 space-y-6">
           <div className="hidden lg:block space-y-4">
             <p className="text-xs font-medium text-blue-700">
@@ -277,7 +277,7 @@ export function SellerIntakeView({
           </div>
 
           {/* Interactive Comparison: Dealership vs Virtual Consignment */}
-          <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-5">
             <div>
               <h3 className="font-display text-lg font-bold text-slate-950">
                 Compare quanto fica no seu bolso vendendo com a gente
@@ -340,7 +340,7 @@ export function SellerIntakeView({
         </div>
 
         {/* Right Column (First on Mobile): Private Owner Vehicle Registration Form */}
-        <div className="order-1 lg:order-2 lg:col-span-6 bg-white border border-slate-200 rounded-xl p-5 sm:p-8">
+        <div className="order-1 lg:order-2 lg:col-span-6 bg-white border border-slate-200 rounded-xl p-4 sm:p-6 lg:p-8">
           {submittedTitle ? (
             <div className="py-6 space-y-5">
               <div className="w-11 h-11 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
@@ -507,7 +507,7 @@ export function SellerIntakeView({
                   </div>
                 </div>
 
-              <div className={`grid gap-3 ${isMoto ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'}`}>
+              <div className={`grid gap-3 ${isMoto ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2 md:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4'}`}>
                 <div>
                   <label htmlFor="s-km" className="block text-xs font-medium text-slate-700 mb-1">
                     Quilometragem

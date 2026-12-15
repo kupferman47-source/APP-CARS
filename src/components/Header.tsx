@@ -14,6 +14,30 @@ const NAV_ITEMS: { id: AppSection; label: string; mobileLabel: string }[] = [
   { id: 'painel', label: 'Painel', mobileLabel: 'Painel' },
 ];
 
+export function VerifiedSeal({ className = 'w-4 h-4 sm:w-[18px] sm:h-[18px]' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      role="img"
+      aria-label="Perfil verificado"
+      className={`${className} shrink-0`}
+      fill="none"
+    >
+      <path
+        d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"
+        fill="#1D9BF0"
+      />
+      <path
+        d="m9 12 2 2 4-4"
+        stroke="#FFFFFF"
+        strokeWidth="2.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function Header({ brandName, activeSection, onNavigate }: HeaderProps) {
   const handleNavClick = (section: AppSection) => {
     onNavigate(section);
@@ -33,20 +57,22 @@ export function Header({ brandName, activeSection, onNavigate }: HeaderProps) {
 
   return (
     <>
-      {/* Top Bar: Static on mobile (so bottom tab bar stays well under 15% sticky cap), sticky on desktop */}
+      {/* Top Bar: Static on mobile (so bottom tab bar stays well under 15% sticky cap), sticky on tablet/desktop */}
       <header className="relative md:sticky md:top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 md:h-16 flex items-center justify-between gap-4 md:gap-8">
-          {/* Zone 1: Single-line brand wordmark with safe mobile truncation */}
+        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 h-14 md:h-16 flex items-center justify-between gap-3 md:gap-4 lg:gap-8">
+          {/* Zone 1: Single-line brand wordmark with verified seal & safe mobile truncation */}
           <button
             type="button"
             onClick={() => handleNavClick('vitrine')}
-            className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-950 whitespace-nowrap truncate min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 rounded-sm cursor-pointer text-left"
+            title={`${brandName} · Verificado`}
+            className="inline-flex items-center gap-1.5 font-display text-[15px] sm:text-base lg:text-lg font-bold tracking-tight text-slate-950 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 rounded-sm cursor-pointer text-left"
           >
-            {brandName}
+            <span className="whitespace-nowrap truncate">{brandName}</span>
+            <VerifiedSeal />
           </button>
 
-          {/* Zone 2: 4 concise single-line navigation links (Desktop) */}
-          <nav aria-label="Navegação principal" className="hidden md:flex items-center gap-7">
+          {/* Zone 2: 4 concise single-line navigation links (Tablet md & Desktop lg+) */}
+          <nav aria-label="Navegação principal" className="hidden md:flex items-center gap-4 lg:gap-7">
             {NAV_ITEMS.map((item) => {
               const isActive = activeSection === item.id;
               return (
@@ -54,7 +80,7 @@ export function Header({ brandName, activeSection, onNavigate }: HeaderProps) {
                   key={item.id}
                   type="button"
                   onClick={() => handleNavClick(item.id)}
-                  className={`relative py-1 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 rounded-sm ${
+                  className={`relative py-1 text-xs lg:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 rounded-sm ${
                     isActive
                       ? 'text-slate-950'
                       : 'text-slate-600 hover:text-slate-950'
@@ -77,7 +103,7 @@ export function Header({ brandName, activeSection, onNavigate }: HeaderProps) {
             <button
               type="button"
               onClick={() => handleNavClick(primaryActionTarget)}
-              className="inline-flex items-center justify-center px-3.5 sm:px-4 py-2 min-h-[40px] text-xs sm:text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-blue-700"
+              className="inline-flex items-center justify-center px-3 sm:px-4 py-2 min-h-[40px] text-xs lg:text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-blue-700"
             >
               {primaryActionLabel}
             </button>
@@ -90,7 +116,7 @@ export function Header({ brandName, activeSection, onNavigate }: HeaderProps) {
         aria-label="Navegação mobile"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe shadow-[0_-2px_10px_rgba(15,23,42,0.06)]"
       >
-        <div className="grid grid-cols-4 h-15">
+        <div className="grid grid-cols-4 h-16 max-w-lg mx-auto">
           {NAV_ITEMS.map((item) => {
             const isActive = activeSection === item.id;
             return (

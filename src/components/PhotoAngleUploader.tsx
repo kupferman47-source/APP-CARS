@@ -45,6 +45,15 @@ export function PhotoAngleUploader({
     latestPhotosRef.current = photosBySlot;
   }, [photosBySlot]);
 
+  useEffect(() => {
+    if (!previewExample) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPreviewExample(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [previewExample]);
+
   const updateSlotPhoto = (slotId: string, entry: UploadedSlotPhoto) => {
     const next = { ...latestPhotosRef.current, [slotId]: entry };
     latestPhotosRef.current = next;
@@ -220,7 +229,7 @@ export function PhotoAngleUploader({
         </div>
       )}
 
-      <div className="grid grid-cols-2 sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 min-[480px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-2 gap-3">
         {slots.map((slot) => {
           const uploaded = photosBySlot[slot.id];
           const slotStage = processingSlots[slot.id];
@@ -336,10 +345,10 @@ export function PhotoAngleUploader({
 
                 {/* Uploaded Check or Example Preview Button (top-right) */}
                 {uploaded ? (
-                  <div className="absolute top-2 right-2 z-20 flex items-center gap-1">
+                  <div className="absolute top-2 right-2 z-20 flex items-center gap-1.5">
                     <span
                       title="Foto enviada"
-                      className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-xs"
+                      className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-xs"
                     >
                       <Check className="w-3.5 h-3.5" />
                     </span>
@@ -347,9 +356,9 @@ export function PhotoAngleUploader({
                       type="button"
                       onClick={() => handleRemove(slot.id)}
                       aria-label={`Remover foto ${slot.label}`}
-                      className="w-6 h-6 rounded-full bg-slate-950/75 hover:bg-red-700 text-white flex items-center justify-center transition-colors cursor-pointer"
+                      className="w-8 h-8 rounded-full bg-slate-950/80 hover:bg-red-700 text-white flex items-center justify-center transition-colors cursor-pointer"
                     >
-                      <Trash2 className="w-3 h-3" />
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 ) : (
@@ -361,7 +370,7 @@ export function PhotoAngleUploader({
                         setPreviewExample(slot);
                       }}
                       title="Ampliar foto de exemplo deste ângulo"
-                      className="absolute top-2 right-2 z-20 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/95 hover:bg-white text-slate-800 text-[10px] font-semibold shadow-xs transition-colors cursor-pointer"
+                      className="absolute top-2 right-2 z-20 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-white/95 hover:bg-white text-slate-800 text-[11px] font-semibold shadow-xs transition-colors cursor-pointer"
                     >
                       <Eye className="w-3 h-3 text-blue-700" />
                       Exemplo

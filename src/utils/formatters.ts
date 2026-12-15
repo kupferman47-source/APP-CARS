@@ -113,6 +113,36 @@ export function buildVehicleShareUrl(vehicleId: string): string {
   return url.toString();
 }
 
+export async function copyTextSafely(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand fallback (e.g., restricted iframe or older iOS Safari)
+    }
+  }
+  if (typeof document === 'undefined') return false;
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.top = '-9999px';
+    textarea.style.left = '-9999px';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    textarea.setSelectionRange(0, textarea.value.length);
+    const copied = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return copied;
+  } catch {
+    return false;
+  }
+}
+
 export function buildVehicleShareMessage(
   vehicle: Vehicle,
   profile: BrokerProfile
@@ -274,6 +304,18 @@ WhatsApp: ${profile.whatsappNumber}`,
   }
 
   if (options.channel === 'instagram') {
+    const toHashtagSlug = (value: string) =>
+      value
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '');
+
+    const carNameSlug =
+      toHashtagSlug(vehicle.model) ||
+      toHashtagSlug(`${vehicle.brand} ${vehicle.model}`) ||
+      'veiculo';
+
     return {
       title: `Legenda Instagram (Feed / Reels) — ${vehicle.brand} ${vehicle.model}`,
       body: `Procurando um ${vehicle.brand} ${vehicle.model} ${vehicle.year} de particular com financiamento facilitado?
@@ -288,9 +330,9 @@ ${highlightsList}${inspectionLine ? `\n- ${inspectionLine}` : ''}
 Valor à vista / financiado: ${priceText}
 ${options.includeFinancingHook ? `Simulamos seu financiamento em até 60x pelos bancos ${profile.partnerBanks} direto no seu CPF.${options.includeCardDownPayment ? ' Parcelamos a entrada no cartão.' : ''}` : 'Consulte condições à vista ou financiadas.'}
 
-Comente "QUERO" ou chame no WhatsApp (${profile.whatsappNumber}) para receber o vídeo completo e fazer sua simulação real.
+Comente "QUERO" para receber o link para simulação ou chame no WhatsApp (${profile.whatsappNumber}).
 
-#${vehicle.brand.toLowerCase().replace(/\s+/g, '')} #${vehicle.model.toLowerCase().replace(/\s+/g, '')} #carrosseminovos #financiamentodeveiculos #${vehicle.city.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+#${carNameSlug} #paraisodotocantins #palmastocantins #marianopolistocantins #araguainatocantins`,
     };
   }
 

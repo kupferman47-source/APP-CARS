@@ -921,10 +921,11 @@ Regras obrigatórias:
       });
     }
 
-    const { images, caption } = req.body ?? {};
+    const { images, caption, postType } = req.body ?? {};
+    const isStoryPublish = postType === 'story';
     if (!Array.isArray(images) || images.length === 0 || images.length > MAX_IG_IMAGES) {
       return res.status(400).json({
-        error: `Envie entre 1 e ${MAX_IG_IMAGES} imagens JPEG para publicar no Feed do Instagram.`,
+        error: `Envie entre 1 e ${MAX_IG_IMAGES} imagens JPEG para publicar no Instagram.`,
       });
     }
 
@@ -958,95 +959,129 @@ Regras obrigatórias:
     }
 
     try {
-      let creationId: string;
+      let lastPublishedId = '';
 
-      if (imageUrls.length === 1) {
-        const created = await metaGraphRequest<{ id?: string }>(`/${accountId}/media`, {
-          method: 'POST',
-          params: {
-            image_url: imageUrls[0],
-            caption: cleanCaption,
-          },
-          accessToken,
-        });
-        if (!created.id) {
-          throw new Error('A Meta não retornou o ID da mídia.');
-        }
-        creationId = created.id;
-        await waitForContainerReady(creationId, accessToken);
-      } else {
-        const childIds: string[] = [];
-        for (const url of imageUrls) {
-          const child = await metaGraphRequest<{ id?: string }>(`/${accountId}/media`, {
+      if (isStoryPublish) {
+        for (const storyUrl of imageUrls) {
+          const storyContainer = await metaGraphRequest<{ id?: string }>(`/${accountId}/media`, {
             method: 'POST',
             params: {
-              image_url: url,
-              is_carousel_item: 'true',
+              media_type: 'STORIES',
+              image_url: storyUrl,
             },
             accessToken,
           });
-          if (!child.id) {
-            throw new Error('Falha ao criar um dos itens do carrossel na Meta.');
+          if (!storyContainer.id) {
+            throw new Error('A Meta não retornou o ID do Story.');
           }
-          childIds.push(child.id);
+          await waitForContainerReady(storyContainer.id, accessToken);
+          const publishedStory = await metaGraphRequest<{ id?: string }>(
+            `/${accountId}/media_publish`,
+            {
+              method: 'POST',
+              params: { creation_id: storyContainer.id },
+              accessToken,
+            }
+          );
+          if (!publishedStory.id) {
+            throw new Error('A publicação do Story não retornou confirmação do Instagram.');
+          }
+          lastPublishedId = publishedStory.id;
+        }
+      } else {
+        let creationId: string;
+
+        if (imageUrls.length === 1) {
+          const created = await metaGraphRequest<{ id?: string }>(`/${accountId}/media`, {
+            method: 'POST',
+            params: {
+              image_url: imageUrls[0],
+              caption: cleanCaption,
+            },
+            accessToken,
+          });
+          if (!created.id) {
+            throw new Error('A Meta não retornou o ID da mídia.');
+          }
+          creationId = created.id;
+          await waitForContainerReady(creationId, accessToken);
+        } else {
+          const childIds: string[] = [];
+          for (const url of imageUrls) {
+            const child = await metaGraphRequest<{ id?: string }>(`/${accountId}/media`, {
+              method: 'POST',
+              params: {
+                image_url: url,
+                is_carousel_item: 'true',
+              },
+              accessToken,
+            });
+            if (!child.id) {
+              throw new Error('Falha ao criar um dos itens do carrossel na Meta.');
+            }
+            childIds.push(child.id);
+          }
+
+          for (const childId of childIds) {
+            await waitForContainerReady(childId, accessToken);
+          }
+
+          const carousel = await metaGraphRequest<{ id?: string }>(`/${accountId}/media`, {
+            method: 'POST',
+            params: {
+              media_type: 'CAROUSEL',
+              children: childIds.join(','),
+              caption: cleanCaption,
+            },
+            accessToken,
+          });
+          if (!carousel.id) {
+            throw new Error('Falha ao montar o carrossel na API do Instagram.');
+          }
+          creationId = carousel.id;
+          await waitForContainerReady(creationId, accessToken);
         }
 
-        for (const childId of childIds) {
-          await waitForContainerReady(childId, accessToken);
-        }
-
-        const carousel = await metaGraphRequest<{ id?: string }>(`/${accountId}/media`, {
-          method: 'POST',
-          params: {
-            media_type: 'CAROUSEL',
-            children: childIds.join(','),
-            caption: cleanCaption,
-          },
-          accessToken,
-        });
-        if (!carousel.id) {
-          throw new Error('Falha ao montar o carrossel na API do Instagram.');
-        }
-        creationId = carousel.id;
-        await waitForContainerReady(creationId, accessToken);
-      }
-
-      const published = await metaGraphRequest<{ id?: string }>(
-        `/${accountId}/media_publish`,
-        {
-          method: 'POST',
-          params: { creation_id: creationId },
-          accessToken,
-        }
-      );
-
-      if (!published.id) {
-        throw new Error('A publicação não retornou confirmação do Instagram.');
-      }
-
-      let safePermalink: string | null = null;
-      try {
-        const details = await metaGraphRequest<{ permalink?: string }>(
-          `/${published.id}`,
+        const published = await metaGraphRequest<{ id?: string }>(
+          `/${accountId}/media_publish`,
           {
-            method: 'GET',
-            params: { fields: 'permalink' },
+            method: 'POST',
+            params: { creation_id: creationId },
             accessToken,
           }
         );
-        if (
-          typeof details.permalink === 'string' &&
-          /^https:\/\/(www\.)?instagram\.com\//i.test(details.permalink)
-        ) {
-          safePermalink = details.permalink;
+
+        if (!published.id) {
+          throw new Error('A publicação não retornou confirmação do Instagram.');
         }
-      } catch {
-        // Optional permalink lookup
+        lastPublishedId = published.id;
+      }
+
+      let safePermalink: string | null = null;
+      if (!isStoryPublish && lastPublishedId) {
+        try {
+          const details = await metaGraphRequest<{ permalink?: string }>(
+            `/${lastPublishedId}`,
+            {
+              method: 'GET',
+              params: { fields: 'permalink' },
+              accessToken,
+            }
+          );
+          if (
+            typeof details.permalink === 'string' &&
+            /^https:\/\/(www\.)?instagram\.com\//i.test(details.permalink)
+          ) {
+            safePermalink = details.permalink;
+          }
+        } catch {
+          // Optional permalink lookup
+        }
       }
 
       return res.json({
         ok: true,
-        mediaId: published.id,
+        mediaId: lastPublishedId,
         permalink: safePermalink,
         publishedCount: imageUrls.length,
       });

@@ -201,15 +201,15 @@ export function FinancingView({
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-14 space-y-10">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 lg:py-14 space-y-8 sm:space-y-10">
       <div className="max-w-3xl space-y-3">
         <p className="text-xs font-medium text-blue-700">
           {profile.brandName} · Financiamento e Refinanciamento
         </p>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-950 [text-wrap:balance]">
+        <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-slate-950 [text-wrap:balance]">
           Simule seu financiamento ou refinanciamento em 2 passos
         </h1>
-        <p className="text-base text-slate-600 leading-relaxed">
+        <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
           Não mostramos parcelas inventadas: a parcela real depende do seu CPF. Escolha os valores no Passo 1 e informe seus 4 dados no Passo 2 que simulamos nos bancos e enviamos o valor certinho no seu WhatsApp.
         </p>
 
@@ -231,9 +231,9 @@ export function FinancingView({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
         {/* Left: Operation & Vehicle Parameters */}
-        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-6">
+        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 sm:p-6 lg:p-8 space-y-6">
           <div>
             <p className="text-xs font-semibold text-blue-700">
               Passo 1 de 2 · O que você precisa?
@@ -398,7 +398,7 @@ export function FinancingView({
                   <button
                     type="button"
                     onClick={() => setDownPayment(recommendedDownPayment)}
-                    className="font-semibold text-blue-700 hover:text-blue-800 whitespace-nowrap cursor-pointer"
+                    className="px-2.5 py-1 font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md whitespace-nowrap cursor-pointer"
                   >
                     Usar base de 30% ({formatBRL(recommendedDownPayment)})
                   </button>
@@ -456,7 +456,7 @@ export function FinancingView({
             </>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-6">
             <div>
               <p className="text-xs font-medium text-slate-600 mb-2">Prazo pretendido</p>
               <div className="grid grid-cols-5 gap-1 p-1 bg-slate-100 rounded-lg">
@@ -465,7 +465,7 @@ export function FinancingView({
                     key={term}
                     type="button"
                     onClick={() => setMonths(term)}
-                    className={`py-2 text-xs font-mono font-semibold rounded-md transition-colors cursor-pointer ${
+                    className={`min-h-[40px] sm:min-h-0 py-2 text-xs font-mono font-semibold rounded-md transition-colors cursor-pointer ${
                       months === term
                         ? 'bg-white text-slate-950 shadow-xs'
                         : 'text-slate-600 hover:text-slate-950'
@@ -483,7 +483,7 @@ export function FinancingView({
                 <button
                   type="button"
                   onClick={() => setHasCnh(true)}
-                  className={`py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                  className={`min-h-[40px] sm:min-h-0 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                     hasCnh ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-600'
                   }`}
                 >
@@ -492,7 +492,7 @@ export function FinancingView({
                 <button
                   type="button"
                   onClick={() => setHasCnh(false)}
-                  className={`py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                  className={`min-h-[40px] sm:min-h-0 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                     !hasCnh ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-600'
                   }`}
                 >
@@ -510,7 +510,7 @@ export function FinancingView({
                   key={option}
                   type="button"
                   onClick={() => setIncomeProfile(option)}
-                  className={`px-3 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                  className={`min-h-[44px] px-3 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
                     incomeProfile === option
                       ? 'bg-slate-950 text-white border-slate-950'
                       : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -562,7 +562,7 @@ export function FinancingView({
         </div>
 
         {/* Right: Required Personal Data Form for Real Bank Simulation */}
-        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 sm:p-8">
+        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 sm:p-6 lg:p-8">
           {submitted ? (
             <div className="space-y-5">
               <div className="w-10 h-10 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
@@ -784,7 +784,7 @@ export function FinancingView({
                             <button
                               type="button"
                               onClick={() => setDownPayment(Math.min(parsedTradeInValue, maxDownPayment))}
-                              className="text-[11px] font-semibold text-blue-700 hover:text-blue-800 whitespace-nowrap cursor-pointer"
+                              className="px-2.5 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md whitespace-nowrap cursor-pointer"
                             >
                               Usar como entrada
                             </button>

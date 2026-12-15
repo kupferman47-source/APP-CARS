@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  AlertCircle,
   Bike,
   Camera,
   Car,
@@ -8,10 +9,12 @@ import {
   ChevronRight,
   Copy,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
   Images,
   Instagram,
+  Link2,
   Loader2,
   Lock,
   Maximize2,
@@ -45,10 +48,12 @@ import type {
   VehicleStatus,
 } from '../types';
 import {
+  buildVehicleShareUrl,
   buildWhatsAppHref,
   calculateCommissionAmount,
   calculateListingPrice,
   calculateOwnerNetPrice,
+  copyTextSafely,
   downloadLeadVCard,
   formatBRL,
   formatListingPrice,
@@ -98,6 +103,8 @@ interface BrokerPanelViewProps {
     }
   ) => void;
   onUpdateVehiclePhotos: (id: string, photos: VehiclePhoto[]) => void;
+  onDeleteVehicle?: (id: string) => void;
+  onPreviewVehicle?: (vehicle: Vehicle) => void;
   onAddVehicleManually: (vehicle: Omit<Vehicle, 'id' | 'createdAt' | 'status'>) => void;
   onImportVehicles: (
     vehicles: Vehicle[],
@@ -136,6 +143,8 @@ const LEAD_STAGE_LABEL: Record<LeadStage, { label: string; className: string }> 
   fechado: { label: 'Venda fechada', className: 'text-emerald-800' },
 };
 
+const BROKER_SESSION_STORAGE_KEY = 'paraiso_broker_session_token_v1';
+
 export function BrokerPanelView({
   vehicles,
   leads,
@@ -144,6 +153,8 @@ export function BrokerPanelView({
   onUpdateVehicleStatus,
   onUpdateVehicleCommission,
   onUpdateVehiclePhotos,
+  onDeleteVehicle,
+  onPreviewVehicle,
   onAddVehicleManually,
   onImportVehicles,
   onUpdateLeadStage,
@@ -153,7 +164,13 @@ export function BrokerPanelView({
   onUpdateProfile,
   onResetDemoData,
 }: BrokerPanelViewProps) {
-  const [brokerSessionToken, setBrokerSessionToken] = useState<string | null>(null);
+  const [brokerSessionToken, setBrokerSessionToken] = useState<string | null>(() => {
+    try {
+      return sessionStorage.getItem(BROKER_SESSION_STORAGE_KEY);
+    } catch {
+      return null;
+    }
+  });
   const [pinConfiguredOnServer, setPinConfiguredOnServer] = useState<boolean>(true);
   const [isUnlocking, setIsUnlocking] = useState(false);
   const isUnlocked = brokerSessionToken !== null;
@@ -218,6 +235,8 @@ export function BrokerPanelView({
   } | null>(null);
   const [selectedCardPhotoIdx, setSelectedCardPhotoIdx] = useState<Record<string, number>>({});
   const [confirmDeletePhotoKey, setConfirmDeletePhotoKey] = useState<string | null>(null);
+  const [copiedCardVehicleId, setCopiedCardVehicleId] = useState<string | null>(null);
+  const [confirmDeleteVehicleId, setConfirmDeleteVehicleId] = useState<string | null>(null);
 
   // Fast broker vehicle creation form
   const [newBrand, setNewBrand] = useState('');
@@ -248,6 +267,7 @@ export function BrokerPanelView({
   const [isProtectingPhotos, setIsProtectingPhotos] = useState(false);
   const [isOptimizingQuickPhotos, setIsOptimizingQuickPhotos] = useState(false);
   const [quickAddStatus, setQuickAddStatus] = useState<string | null>(null);
+  const [quickAddError, setQuickAddError] = useState<string | null>(null);
   const [isLookingUpNewFipe, setIsLookingUpNewFipe] = useState(false);
   const [newFipeLookupNotice, setNewFipeLookupNotice] = useState<{
     tone: 'success' | 'error';
@@ -438,6 +458,11 @@ export function BrokerPanelView({
         return;
       }
       setBrokerSessionToken(data.token);
+      try {
+        sessionStorage.setItem(BROKER_SESSION_STORAGE_KEY, data.token);
+      } catch {
+        // Ignore sessionStorage restriction
+      }
       setPinConfiguredOnServer(true);
       setPinInput('');
     } catch {
@@ -447,10 +472,40 @@ export function BrokerPanelView({
     }
   };
 
+  const closePhotosModal = () => {
+    setModalStampStatus(null);
+    setConfirmDeletePhotoKey(null);
+    setViewingPhotosVehicleId(null);
+  };
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (plateEditorTarget) {
+        setPlateEditorTarget(null);
+      } else if (viewingPhotoFullscreen) {
+        setViewingPhotoFullscreen(null);
+      } else if (viewingPhotosVehicleId) {
+        closePhotosModal();
+      } else if (addCarOpen) {
+        setAddCarOpen(false);
+      } else if (settingsOpen) {
+        setSettingsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [plateEditorTarget, viewingPhotoFullscreen, viewingPhotosVehicleId, addCarOpen, settingsOpen]);
+
   const handleLockPanel = () => {
     const token = brokerSessionToken;
     setBrokerSessionToken(null);
-    setViewingPhotosVehicleId(null);
+    try {
+      sessionStorage.removeItem(BROKER_SESSION_STORAGE_KEY);
+    } catch {
+      // Ignore sessionStorage error
+    }
+    closePhotosModal();
     setPlateEditorTarget(null);
     setViewingPhotoFullscreen(null);
     if (token) {
@@ -740,12 +795,22 @@ Telefone: ${lead.phone}
 CNH: ${lead.hasCnh ? 'Sim' : 'Não'} | Renda: ${lead.incomeProfile}
 Veículo: ${lead.vehicleTitle} (${formatBRL(lead.vehiclePrice)})
 Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAmount)} (${lead.months}x)`;
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyTextSafely(text);
+    if (ok) {
       setCopiedLeadId(lead.id);
-      setTimeout(() => setCopiedLeadId(null), 2000);
-    } catch {
-      // Ignore if clipboard unavailable
+      setTimeout(() => setCopiedLeadId((curr) => (curr === lead.id ? null : curr)), 2200);
+    }
+  };
+
+  const handleCopyCardVehicleLink = async (vehicleId: string) => {
+    const shareUrl = buildVehicleShareUrl(vehicleId);
+    const ok = await copyTextSafely(shareUrl);
+    if (ok) {
+      setCopiedCardVehicleId(vehicleId);
+      setTimeout(
+        () => setCopiedCardVehicleId((curr) => (curr === vehicleId ? null : curr)),
+        2200
+      );
     }
   };
 
@@ -753,6 +818,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
     setAdStudioVehicleId(vehicleId);
     setAdStudioChannel(channel);
     setActiveTab('anuncios');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const runStockFileImport = async (file: File, replaceExistingPhotos: boolean) => {
@@ -1492,8 +1558,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
         setNewLicensePlate(result.licensePlate.toUpperCase());
       }
       if (Array.isArray(result.highlights) && result.highlights.length > 0) {
-        setNewDescription(result.highlights.join('\n'));
+        const split = splitHighlightsAndExtraText(result.highlights);
+        setNewHighlightOptions(split.selectedOptions);
+        setNewDescription(split.extraText);
       }
+      setQuickAddError(null);
       setQuickAddStatus('Ficha preenchida! Confira o valor e clique em Publicar.');
     } finally {
       setIsAnalyzingPhotos(false);
@@ -1557,9 +1626,14 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
   const handleManualCarSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!newBrand.trim() || !newModel.trim()) {
+    const missing: string[] = [];
+    if (!newBrand.trim()) missing.push('Marca');
+    if (!newModel.trim()) missing.push('Modelo');
+    if (missing.length > 0) {
+      setQuickAddError(`Preencha os campos obrigatórios: ${missing.join(' e ')}.`);
       return;
     }
+    setQuickAddError(null);
 
     const acceptsTradeIn = newNegotiationPref === 'troca_moto_carro';
     const parsedTradeMax = acceptsTradeIn ? Math.max(0, Number(newTradeInMax) || 0) : undefined;
@@ -1614,10 +1688,16 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
     setNewListingPrice('');
     setNewPhotos([]);
     setQuickAddStatus(null);
+    setQuickAddError(null);
     setNewFipeLookupNotice(null);
     setNewFipeAlternatives([]);
     setNewHasInspection(false);
     setAddCarOpen(false);
+    setActiveTab('estoque');
+    setImportNotice({
+      tone: 'success',
+      message: `${newBrand.trim()} ${newModel.trim()} publicado na vitrine com sucesso!`,
+    });
   };
 
   if (!isUnlocked) {
@@ -1684,9 +1764,9 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-10 space-y-8">
+    <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-6 sm:py-8 lg:py-10 space-y-6 sm:space-y-8">
       {/* Workspace Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-slate-200">
+      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4 pb-5 sm:pb-6 border-b border-slate-200">
         <div>
           <p className="text-xs font-medium text-slate-500">
             Área privada do corretor · {profile.brokerName} · {profile.city}
@@ -1695,13 +1775,13 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
             Gestão de Consignados e Comissões
           </h1>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
           <button
             type="button"
             onClick={handleLockPanel}
-            className="inline-flex items-center gap-1.5 px-3 py-2.5 sm:py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
           >
-            <Lock className="w-3.5 h-3.5" />
+            <Lock className="w-3.5 h-3.5 shrink-0" />
             Bloquear painel
           </button>
           <button
@@ -1710,20 +1790,21 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
               setSettingsDraft(profile);
               setSettingsOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 sm:py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
           >
-            <Settings className="w-3.5 h-3.5" />
-            Configurar marca e comissão
+            <Settings className="w-3.5 h-3.5 shrink-0" />
+            Marca e comissão
           </button>
           <button
             type="button"
             onClick={() => {
               setAdStudioChannel('instagram');
               setActiveTab('anuncios');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 sm:py-2 text-xs font-bold text-white bg-gradient-to-r from-pink-600 via-rose-600 to-amber-500 hover:from-pink-700 hover:via-rose-700 hover:to-amber-600 rounded-lg transition-all whitespace-nowrap cursor-pointer shadow-xs"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-gradient-to-r from-pink-600 via-rose-600 to-amber-500 hover:from-pink-700 hover:via-rose-700 hover:to-amber-600 rounded-lg transition-all whitespace-nowrap cursor-pointer shadow-xs"
           >
-            <Instagram className="w-4 h-4" />
+            <Instagram className="w-4 h-4 shrink-0" />
             Postar no Instagram
           </button>
           <input
@@ -1737,19 +1818,19 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
             type="button"
             disabled={isImportingStock}
             onClick={() => stockImportInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 sm:py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer shadow-xs"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer shadow-xs"
           >
             {isImportingStock ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                 {importProgress?.totalVehicles
                   ? `Importando ${importProgress.currentVehicle}/${importProgress.totalVehicles}...`
                   : 'Lendo pacote...'}
               </>
             ) : (
               <>
-                <Upload className="w-4 h-4" />
-                Importar Estoque (.zip ou .json)
+                <Upload className="w-4 h-4 shrink-0" />
+                Importar (.zip/.json)
               </>
             )}
           </button>
@@ -1758,11 +1839,12 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
             onClick={() => {
               if (vehicleTypeFilter === 'motos') setNewBody('Moto');
               else if (vehicleTypeFilter === 'cars' && newBody === 'Moto') setNewBody('SUV');
+              setQuickAddError(null);
               setAddCarOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 sm:py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            className="col-span-2 sm:col-span-1 min-h-[44px] sm:min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 shrink-0" />
             Adicionar carro ou moto
           </button>
         </div>
@@ -1831,7 +1913,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
       </div>
 
       {/* Workspace Segmented Navigation Tabs */}
-      <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto">
+      <div className="flex items-center gap-1.5 p-1.5 bg-slate-200/70 rounded-xl overflow-x-auto no-scrollbar">
         {(
           [
             { id: 'estoque', label: `Estoque e Comissões (${vehicles.length})` },
@@ -1844,7 +1926,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
             key={tab.id}
             type="button"
             onClick={() => setActiveTab(tab.id)}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === tab.id
                 ? 'bg-white text-slate-950 shadow-xs'
                 : 'text-slate-600 hover:text-slate-950'
@@ -1900,9 +1982,10 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 onClick={() => {
                   if (vehicleTypeFilter === 'motos') setNewBody('Moto');
                   else if (vehicleTypeFilter === 'cars' && newBody === 'Moto') setNewBody('SUV');
+                  setQuickAddError(null);
                   setAddCarOpen(true);
                 }}
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl shadow-xs transition-colors whitespace-nowrap cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 Adicionar carro ou moto
@@ -2310,7 +2393,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 disabled={editFipeLookupLoading}
                                 onClick={() => void handleLookupEditFipe(v, false)}
                                 title="Buscar valor atualizado na Tabela FIPE usando marca, modelo e ano"
-                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:text-blue-800 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 disabled:opacity-50 rounded-md whitespace-nowrap cursor-pointer"
                               >
                                 {editFipeLookupLoading ? (
                                   <Loader2 className="w-3 h-3 animate-spin" />
@@ -2491,7 +2574,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                         </button>
                       </div>
 
-                      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
                         {photosList.map((photo, idx) => {
                           const isSelected = idx === activeIdx;
                           return (
@@ -2547,7 +2630,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
                       {/* Focused Photo-by-Photo Controls (edits ONLY the selected thumbnail) */}
                       {activePhoto && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80">
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
                           <span className="text-[11px] font-medium text-slate-700 truncate max-w-[200px]">
                             Selecionada: <strong>{String(activeIdx + 1).padStart(2, '0')}. {activePhoto.label}</strong>
                           </span>
@@ -2564,16 +2647,16 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 replaceSinglePhotoInputRef.current?.click();
                               }}
                               title="Substituir apenas esta foto (em HD com placa Daniel)"
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
                             >
                               {isReplacingThisSingle ? (
                                 <>
-                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                   Trocando...
                                 </>
                               ) : (
                                 <>
-                                  <Upload className="w-3 h-3" />
+                                  <Upload className="w-3.5 h-3.5" />
                                   Trocar esta foto
                                 </>
                               )}
@@ -2588,9 +2671,9 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 })
                               }
                               title="Ajustar manualmente a proteção de placa desta foto"
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
                             >
-                              <Shield className="w-3 h-3 text-blue-700" />
+                              <Shield className="w-3.5 h-3.5 text-blue-700" />
                               Placa
                             </button>
 
@@ -2599,9 +2682,9 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 type="button"
                                 onClick={() => handleSetCoverPhoto(v.id, activePhoto.slotId)}
                                 title="Definir esta foto como Capa principal"
-                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
                               >
-                                <Star className="w-3 h-3 text-amber-500" />
+                                <Star className="w-3.5 h-3.5 text-amber-500" />
                                 Capa
                               </button>
                             )}
@@ -2611,14 +2694,14 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 <button
                                   type="button"
                                   onClick={() => handleDeleteSinglePhoto(v.id, activePhoto.slotId)}
-                                  className="px-2 py-1 text-[11px] font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
+                                  className="px-2.5 py-1.5 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
                                 >
                                   Confirmar
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeletePhotoKey(null)}
-                                  className="px-1.5 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                                  className="px-2 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
                                 >
                                   Cancelar
                                 </button>
@@ -2628,9 +2711,9 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 type="button"
                                 onClick={() => setConfirmDeletePhotoKey(activeOpKey)}
                                 title="Excluir apenas esta foto"
-                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg transition-colors cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg transition-colors cursor-pointer"
                               >
-                                <Trash2 className="w-3 h-3" />
+                                <Trash2 className="w-3.5 h-3.5" />
                                 Excluir
                               </button>
                             )}
@@ -2639,15 +2722,15 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                       )}
                     </div>
 
-                    {/* Bottom Card Actions */}
-                    <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
+                    {/* Bottom Card Actions: Clear Primary Posting + Quick Share/Edit/Delete */}
+                    <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <button
                           type="button"
                           onClick={() => openAdGeneratorFor(v.id, 'instagram')}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-slate-950 hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
+                          className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-gradient-to-r from-pink-600 via-rose-600 to-amber-500 hover:from-pink-700 hover:via-rose-700 hover:to-amber-600 rounded-xl shadow-xs transition-all cursor-pointer"
                         >
-                          <Instagram className="w-3.5 h-3.5 text-pink-400" />
+                          <Instagram className="w-4 h-4 shrink-0" />
                           Postar no Instagram
                         </button>
 
@@ -2658,10 +2741,10 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                             setModalStampStatus(null);
                             setViewingPhotosVehicleId(v.id);
                           }}
-                          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors cursor-pointer"
+                          className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors cursor-pointer"
                         >
-                          <Images className="w-3.5 h-3.5 text-blue-700" />
-                          Ver todas ({photosList.length})
+                          <Images className="w-4 h-4 text-blue-700 shrink-0" />
+                          Ver fotos ({photosList.length})
                         </button>
 
                         <button
@@ -2669,59 +2752,130 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                           onClick={() =>
                             isEditing ? setEditingVehicleId(null) : startEditingCommission(v)
                           }
-                          className="px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+                          className={`min-h-[42px] inline-flex items-center justify-center px-3 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap cursor-pointer ${
+                            isEditing
+                              ? 'bg-slate-950 text-white border-slate-950'
+                              : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
+                          }`}
                         >
                           {isEditing ? 'Fechar edição' : 'Editar veículo'}
                         </button>
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        {photosList.length > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
-                            disabled={Boolean(stampingRowVehicleId)}
-                            onClick={() => handleStampSingleVehiclePlates(v.id)}
-                            title="Detectar placas e carimbar Daniel · (66) 99680-9480 automaticamente"
-                            className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50 rounded-xl transition-colors cursor-pointer"
+                            onClick={() => handleCopyCardVehicleLink(v.id)}
+                            className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer"
                           >
-                            {stampingRowVehicleId === v.id ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            {copiedCardVehicleId === v.id ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 text-emerald-700" />
+                                Link copiado!
+                              </>
                             ) : (
-                              <Sparkles className="w-3.5 h-3.5" />
+                              <>
+                                <Link2 className="w-3.5 h-3.5 text-blue-700" />
+                                Copiar link
+                              </>
                             )}
-                            Daniel
                           </button>
-                        )}
 
-                        {v.status === 'pending' && (
-                          <button
-                            type="button"
-                            onClick={() => onUpdateVehicleStatus(v.id, 'published')}
-                            className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors cursor-pointer"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                            Aprovar
-                          </button>
-                        )}
-                        {v.status === 'published' && (
-                          <button
-                            type="button"
-                            onClick={() => onUpdateVehicleStatus(v.id, 'sold')}
-                            className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
-                          >
-                            <Check className="w-3.5 h-3.5 text-emerald-700" />
-                            Marcar vendido
-                          </button>
-                        )}
-                        {v.status === 'sold' && (
-                          <button
-                            type="button"
-                            onClick={() => onUpdateVehicleStatus(v.id, 'published')}
-                            className="px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
-                          >
-                            Republicar
-                          </button>
-                        )}
+                          {onPreviewVehicle && (
+                            <button
+                              type="button"
+                              onClick={() => onPreviewVehicle(v)}
+                              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5 text-slate-600" />
+                              Ver na vitrine
+                            </button>
+                          )}
+
+                          {photosList.length > 0 && (
+                            <button
+                              type="button"
+                              disabled={Boolean(stampingRowVehicleId)}
+                              onClick={() => handleStampSingleVehiclePlates(v.id)}
+                              title="Detectar placas e carimbar Daniel · (66) 99680-9480 automaticamente"
+                              className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+                            >
+                              {stampingRowVehicleId === v.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Sparkles className="w-3.5 h-3.5" />
+                              )}
+                              Placa Daniel
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          {v.status === 'pending' && (
+                            <button
+                              type="button"
+                              onClick={() => onUpdateVehicleStatus(v.id, 'published')}
+                              className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              Aprovar
+                            </button>
+                          )}
+                          {v.status === 'published' && (
+                            <button
+                              type="button"
+                              onClick={() => onUpdateVehicleStatus(v.id, 'sold')}
+                              className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                            >
+                              <Check className="w-3.5 h-3.5 text-emerald-700" />
+                              Vendido
+                            </button>
+                          )}
+                          {v.status === 'sold' && (
+                            <button
+                              type="button"
+                              onClick={() => onUpdateVehicleStatus(v.id, 'published')}
+                              className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                            >
+                              Republicar
+                            </button>
+                          )}
+
+                          {onDeleteVehicle && (
+                            confirmDeleteVehicleId === v.id ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onDeleteVehicle(v.id);
+                                    setConfirmDeleteVehicleId(null);
+                                  }}
+                                  className="min-h-[36px] px-2.5 py-1.5 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
+                                >
+                                  Confirmar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteVehicleId(null)}
+                                  className="min-h-[36px] px-2 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                                >
+                                  Cancelar
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteVehicleId(v.id)}
+                                title="Remover veículo do estoque"
+                                className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                Excluir
+                              </button>
+                            )
+                          )}
+                        </div>
                       </div>
                     </div>
                   </article>
@@ -2740,6 +2894,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           initialVehicleId={adStudioVehicleId}
           initialChannel={adStudioChannel}
           brokerSessionToken={brokerSessionToken}
+          onBackToInventory={() => setActiveTab('estoque')}
         />
       )}
 
@@ -2756,7 +2911,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
       {/* TAB 4: BUYER LEADS & FINANCING PIPELINE */}
       {activeTab === 'leads' && (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
+          <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
             <div>
               <h2 className="font-display text-lg font-bold text-slate-950">
                 Funil de compradores e aprovações bancárias
@@ -2765,7 +2920,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 Toda pré-análise enviada cai aqui com perfil de crédito pronto para rodar nos bancos. Depois da aprovação real, registre o banco e a parcela aprovada.
               </p>
             </div>
-            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto no-scrollbar max-w-full">
               {(
                 [
                   { id: 'all', label: 'Todos' },
@@ -2780,7 +2935,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                   key={stage.id}
                   type="button"
                   onClick={() => setLeadFilter(stage.id)}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     leadFilter === stage.id
                       ? 'bg-white text-slate-950 shadow-xs'
                       : 'text-slate-600 hover:text-slate-950'
@@ -2793,12 +2948,174 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           </div>
 
           {filteredLeads.length === 0 ? (
-            <div className="p-10 text-center text-sm text-slate-500">
+            <div className="p-8 sm:p-10 text-center text-sm text-slate-500">
               Nenhum lead nesta etapa no momento.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+            <>
+              {/* Mobile & Portrait Tablet Card List (< lg) */}
+              <div className="lg:hidden divide-y divide-slate-200">
+                {filteredLeads.map((lead) => {
+                  const stageMeta = LEAD_STAGE_LABEL[lead.stage];
+                  const isEditingApproval = editingLeadId === lead.id;
+
+                  const replyMessage =
+                    lead.approvedBank && lead.approvedInstallment
+                      ? `Olá ${lead.name}! Aqui é da ${profile.brandName}. Fizemos a simulação no seu CPF para ${lead.vehicleTitle} e tivemos retorno pelo ${lead.approvedBank}: entrada de ${formatBRL(lead.downPayment)} + ${lead.months}x de ${formatBRL(lead.approvedInstallment)}. Podemos conversar agora?`
+                      : `Olá ${lead.name}! Aqui é da ${profile.brandName}. Recebemos sua ficha de ${lead.operationType.toLowerCase()} para ${lead.vehicleTitle} (CPF ${lead.cpf}) e já estamos realizando a simulação nos bancos parceiros para te passar o resultado!`;
+
+                  return (
+                    <div key={lead.id} className="p-4 space-y-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <p className="font-semibold text-slate-950 text-sm">{lead.name}</p>
+                          <p className="text-xs font-mono tabular-nums text-slate-700 mt-0.5">
+                            CPF: {lead.cpf} · Nasc.: {lead.birthDate}
+                          </p>
+                          <p className="text-xs font-mono tabular-nums text-slate-500 mt-0.5">
+                            {lead.phone} · {lead.createdAt}
+                          </p>
+                        </div>
+                        <select
+                          aria-label={`Etapa de ${lead.name}`}
+                          value={lead.stage}
+                          onChange={(e) =>
+                            onUpdateLeadStage(lead.id, e.target.value as LeadStage)
+                          }
+                          className={`min-h-[38px] text-xs font-semibold bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 cursor-pointer ${stageMeta.className}`}
+                        >
+                          <option value="novo">Novo lead</option>
+                          <option value="simulacao">Em análise no banco</option>
+                          <option value="aprovado">Crédito aprovado</option>
+                          <option value="visita">Visita agendada</option>
+                          <option value="fechado">Venda fechada</option>
+                        </select>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+                        <p className="font-semibold text-xs text-slate-900">{lead.vehicleTitle}</p>
+                        <p className="text-xs text-slate-600">
+                          {lead.operationType} · CNH: {lead.hasCnh ? 'Sim' : 'Não'} · {lead.incomeProfile}
+                          {lead.hasTradeIn
+                            ? lead.tradeInKind && lead.tradeInValue
+                              ? ` · Entrada: ${lead.tradeInKind} (${formatBRL(lead.tradeInValue)})`
+                              : lead.tradeInKind
+                                ? ` · Entrada: ${lead.tradeInKind}`
+                                : ' · Com troca'
+                            : ''}
+                        </p>
+                        <p className="font-mono tabular-nums text-xs text-slate-700 pt-1">
+                          {lead.operationType === 'Refinanciamento' ? (
+                            <>
+                              Refinanciar{' '}
+                              <strong className="text-slate-950">{formatBRL(lead.financedAmount)}</strong> ({lead.months}x)
+                            </>
+                          ) : (
+                            <>
+                              Entrada {formatBRL(lead.downPayment)} · Financiar{' '}
+                              <strong className="text-slate-950">{formatBRL(lead.financedAmount)}</strong> ({lead.months}x)
+                            </>
+                          )}
+                        </p>
+                        {lead.approvedBank && lead.approvedInstallment ? (
+                          <p className="font-mono tabular-nums text-xs font-semibold text-emerald-700">
+                            {lead.approvedBank}: {lead.months}x {formatBRL(lead.approvedInstallment)}
+                          </p>
+                        ) : (
+                          <p className="text-xs text-amber-700">Pronto para simular nos bancos</p>
+                        )}
+                      </div>
+
+                      {isEditingApproval ? (
+                        <div className="grid grid-cols-2 gap-2">
+                          <select
+                            aria-label="Banco aprovado"
+                            value={editLeadBank}
+                            onChange={(e) => setEditLeadBank(e.target.value)}
+                            className="min-h-[40px] px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+                          >
+                            {PARTNER_BANKS_LIST.map((bank) => (
+                              <option key={bank} value={bank}>
+                                {bank}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="number"
+                            aria-label="Parcela real aprovada"
+                            value={editLeadInstallment}
+                            onChange={(e) => setEditLeadInstallment(e.target.value)}
+                            placeholder="Parcela R$"
+                            className="min-h-[40px] px-2.5 py-2 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => saveLeadApproval(lead.id)}
+                            className="min-h-[40px] px-3 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
+                          >
+                            Salvar retorno
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingLeadId(null)}
+                            className="min-h-[40px] px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleCopyLeadSheet(lead)}
+                            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
+                          >
+                            {copiedLeadId === lead.id ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 text-emerald-700" />
+                                Copiado
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" />
+                                Copiar ficha
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => downloadLeadVCard(lead)}
+                            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
+                          >
+                            <UserPlus className="w-3.5 h-3.5" />
+                            Salvar agenda
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => startEditingLeadApproval(lead)}
+                            className="min-h-[40px] px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
+                          >
+                            {lead.approvedInstallment ? 'Editar retorno' : 'Lançar retorno'}
+                          </button>
+                          <a
+                            href={buildWhatsAppHref(lead.phone, replyMessage)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            WhatsApp
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table (lg+) */}
+              <div className="hidden lg:block overflow-x-auto">
+                <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
                     <th className="py-3 px-4">Comprador e Perfil</th>
@@ -2995,8 +3312,9 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     );
                   })}
                 </tbody>
-              </table>
-            </div>
+                </table>
+              </div>
+            </>
           )}
         </div>
       )}
@@ -3256,7 +3574,39 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
               </button>
             </div>
 
-            <form onSubmit={handleManualCarSubmit} className="p-5 space-y-4 overflow-y-auto">
+            <form onSubmit={handleManualCarSubmit} noValidate className="p-5 space-y-4 overflow-y-auto">
+              {/* Quick Vehicle Kind Switch (Carro vs Moto) */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (newBody === 'Moto') setNewBody('SUV');
+                  }}
+                  className={`min-h-[42px] flex items-center justify-center gap-2 py-2 px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                    newBody !== 'Moto'
+                      ? 'bg-blue-700 text-white border-blue-700 shadow-xs'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  <Car className="w-4 h-4" />
+                  Carro / SUV / Picape
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewBody('Moto');
+                    setNewTransmission('Manual');
+                  }}
+                  className={`min-h-[42px] flex items-center justify-center gap-2 py-2 px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                    newBody === 'Moto'
+                      ? 'bg-blue-700 text-white border-blue-700 shadow-xs'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  <Bike className="w-4 h-4" />
+                  Moto
+                </button>
+              </div>
               {/* Step 1: Fast Batch Photo Upload */}
               <div className="space-y-2.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3384,7 +3734,10 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     type="text"
                     required
                     value={newBrand}
-                    onChange={(e) => setNewBrand(e.target.value)}
+                    onChange={(e) => {
+                      setNewBrand(e.target.value);
+                      if (quickAddError) setQuickAddError(null);
+                    }}
                     placeholder="Toyota, Honda, VW"
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                   />
@@ -3398,7 +3751,10 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     type="text"
                     required
                     value={newModel}
-                    onChange={(e) => setNewModel(e.target.value)}
+                    onChange={(e) => {
+                      setNewModel(e.target.value);
+                      if (quickAddError) setQuickAddError(null);
+                    }}
                     placeholder="Hilux, Corolla, Gol"
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                   />
@@ -3547,7 +3903,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                       type="button"
                       disabled={isLookingUpNewFipe}
                       onClick={() => void handleLookupNewCarFipe()}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:text-blue-800 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 disabled:opacity-50 rounded-md whitespace-nowrap cursor-pointer"
                     >
                       {isLookingUpNewFipe ? (
                         <Loader2 className="w-3 h-3 animate-spin" />
@@ -3735,18 +4091,28 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 </div>
               </details>
 
+              {quickAddError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2"
+                >
+                  <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                  <span>{quickAddError}</span>
+                </div>
+              )}
+
               <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setAddCarOpen(false)}
-                  className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
+                  className="min-h-[42px] px-4 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={isOptimizingQuickPhotos}
-                  className="px-5 py-2.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg cursor-pointer"
+                  className="min-h-[42px] px-5 py-2.5 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg cursor-pointer"
                 >
                   {isOptimizingQuickPhotos ? 'Carregando fotos...' : 'Publicar na vitrine'}
                 </button>
@@ -3762,7 +4128,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           aria-modal="true"
           aria-labelledby="photos-modal-title"
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/65 backdrop-blur-xs"
-          onClick={() => setViewingPhotosVehicleId(null)}
+          onClick={closePhotosModal}
         >
           <div
             className="w-full max-w-5xl bg-white border border-slate-200 rounded-t-2xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col"
@@ -3868,10 +4234,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                   )}
                   <button
                     type="button"
-                    onClick={() => {
-                      setModalStampStatus(null);
-                      setViewingPhotosVehicleId(null);
-                    }}
+                    onClick={closePhotosModal}
                     aria-label="Fechar galeria"
                     className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer"
                   >

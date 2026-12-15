@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   Check,
   CheckCircle2,
   Copy,
@@ -7,16 +8,21 @@ import {
   ExternalLink,
   Images,
   Instagram,
+  Link2,
   Loader2,
+  MessageCircle,
   RotateCcw,
   Send,
-  Share2,
 } from 'lucide-react';
 import type { BrokerProfile, Vehicle } from '../types';
 import {
+  buildVehicleShareMessage,
+  buildVehicleShareUrl,
+  buildWhatsAppShareHref,
   calculateCommissionAmount,
   calculateListingPrice,
   calculateOwnerNetPrice,
+  copyTextSafely,
   formatBRL,
   formatListingPrice,
   generateVehicleAdCopy,
@@ -30,6 +36,7 @@ import {
   shareOrDownloadInstagramFiles,
   triggerFilesDownload,
   type InstagramApiStatus,
+  type InstagramFormat,
 } from '../utils/instagramPost';
 
 interface BrokerAdStudioProps {
@@ -38,13 +45,14 @@ interface BrokerAdStudioProps {
   initialVehicleId?: string | null;
   initialChannel?: AdChannel | null;
   brokerSessionToken?: string | null;
+  onBackToInventory?: () => void;
 }
 
 const CHANNELS: { id: AdChannel; label: string; tip: string }[] = [
   {
     id: 'instagram',
-    label: 'Instagram Feed (1 clique)',
-    tip: 'Clique em "Enviar para o Instagram": no celular o app já abre direto com a arte 4:5 pronta e a legenda copiada para colar no Feed.',
+    label: 'Instagram (Feed + Stories)',
+    tip: 'Escolha entre Carrossel 1080×1080 ou Stories 1080×1920. Use "Subir direto para o Instagram" para publicar ou abrir no app, ou "Baixar todas as imagens" para salvar todos os slides.',
   },
   {
     id: 'marketplace',
@@ -69,6 +77,7 @@ export function BrokerAdStudio({
   initialVehicleId,
   initialChannel,
   brokerSessionToken,
+  onBackToInventory,
 }: BrokerAdStudioProps) {
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>(
     initialVehicleId || vehicles[0]?.id || ''
@@ -78,9 +87,10 @@ export function BrokerAdStudio({
   const [includeCardDownPayment, setIncludeCardDownPayment] = useState(true);
   const [includeZeroDownOption, setIncludeZeroDownOption] = useState(false);
   const [customText, setCustomText] = useState('');
-  const [copiedField, setCopiedField] = useState<'title' | 'body' | null>(null);
+  const [copiedField, setCopiedField] = useState<'title' | 'body' | 'link' | null>(null);
 
-  // Instagram 4:5 Art & 1-Click Share State (defaults to 1-photo cover so Instagram app icon always appears on mobile)
+  // Instagram Art Versions (Carrossel 1080x1080 & Stories 1080x1920)
+  const [igFormat, setIgFormat] = useState<InstagramFormat>('carousel_1080');
   const [igMode, setIgMode] = useState<'single' | 'carousel'>('single');
   const [selectedCoverUrl, setSelectedCoverUrl] = useState<string>('');
   const [igPreviewUrl, setIgPreviewUrl] = useState<string | null>(null);
@@ -88,6 +98,7 @@ export function BrokerAdStudio({
   const [isBuildingIg, setIsBuildingIg] = useState(false);
   const [buildProgress, setBuildProgress] = useState<{ done: number; total: number } | null>(null);
   const [isSharingIg, setIsSharingIg] = useState(false);
+  const [isDownloadingAll, setIsDownloadingAll] = useState(false);
   const [isPublishingApi, setIsPublishingApi] = useState(false);
   const [igApiStatus, setIgApiStatus] = useState<InstagramApiStatus | null>(null);
   const [showMetaGuide, setShowMetaGuide] = useState(false);
@@ -141,8 +152,10 @@ export function BrokerAdStudio({
 
   const activeCoverUrl = selectedCoverUrl || publicPhotos[0]?.url || selectedVehicle?.imageUrl || '';
   const carouselSlideCount = Math.min(10, Math.max(1, publicPhotos.length));
+  const formatDimensionsLabel = igFormat === 'stories_1920' ? '1080×1920' : '1080×1080';
+  const formatNameLabel = igFormat === 'stories_1920' ? 'Stories' : 'Carrossel';
 
-  // Pre-build 4:5 Instagram JPEG File(s) & preview so 1-click native share runs synchronously inside tap gesture
+  // Pre-build Instagram JPEG File(s) & preview so 1-click native share runs synchronously inside tap gesture
   useEffect(() => {
     if (!selectedVehicle || !activeCoverUrl || channel !== 'instagram') return;
 
@@ -155,6 +168,7 @@ export function BrokerAdStudio({
       profile,
       coverPhotoUrl: activeCoverUrl,
       mode: igMode,
+      format: igFormat,
       maxCarouselSlides: 10,
       onProgress: (done, total) => {
         if (!cancelled) setBuildProgress({ done, total });
@@ -183,6 +197,7 @@ export function BrokerAdStudio({
     selectedVehicle,
     activeCoverUrl,
     igMode,
+    igFormat,
     channel,
     profile.brandName,
     profile.whatsappNumber,
@@ -213,13 +228,11 @@ export function BrokerAdStudio({
     generated.body,
   ]);
 
-  const handleCopy = async (text: string, field: 'title' | 'body') => {
-    try {
-      await navigator.clipboard.writeText(text);
+  const handleCopy = async (text: string, field: 'title' | 'body' | 'link') => {
+    const ok = await copyTextSafely(text);
+    if (ok) {
       setCopiedField(field);
-      setTimeout(() => setCopiedField(null), 2000);
-    } catch {
-      // Clipboard blocked
+      setTimeout(() => setCopiedField((curr) => (curr === field ? null : curr)), 2200);
     }
   };
 
@@ -236,7 +249,9 @@ export function BrokerAdStudio({
           profile,
           coverPhotoUrl: activeCoverUrl,
           mode: igMode,
+          format: igFormat,
           maxCarouselSlides: 10,
+          onProgress: (done, total) => setBuildProgress({ done, total }),
         });
         files = built.files;
         setIgReadyFiles(built.files);
@@ -254,77 +269,83 @@ export function BrokerAdStudio({
           tone: 'success',
           message:
             files.length > 1
-              ? `${files.length} fotos prontas e legenda copiada! Toque em "Salvar ${files.length} Imagens" na galeria e depois clique em "Abrir Instagram" abaixo para selecionar todas juntas no carrossel (o Instagram bloqueia envio direto de várias fotos juntas).`
-              : 'Compartilhamento aberto com a capa 4:5 e legenda copiada! Escolha o ícone do Instagram e cole a legenda no Feed.',
-          showWebLinks: files.length > 1,
+              ? `${files.length} imagens (${formatDimensionsLabel}) prontas e legenda copiada! Salve na galeria e toque em "Abrir Instagram" abaixo para postar no ${formatNameLabel}.`
+              : `Compartilhamento aberto (${formatNameLabel} ${formatDimensionsLabel}) e legenda copiada! Escolha o Instagram para postar agora.`,
+          showWebLinks: files.length > 1 || igFormat === 'stories_1920',
         });
       } else if (result.mode === 'needs_tap') {
         setIgFeedback({
           tone: 'info',
-          message: `As ${files.length} imagens já estão prontas na memória! Toque novamente no botão acima para abrir o compartilhamento do celular.`,
+          message: `As ${files.length} imagens (${formatDimensionsLabel}) já estão prontas! Toque novamente no botão acima para abrir o compartilhamento do celular.`,
         });
       } else if (result.mode === 'downloaded') {
         setIgFeedback({
           tone: 'success',
           message:
             files.length > 1
-              ? `${files.length} imagens (4:5) baixadas e legenda copiada! Agora abra o Instagram ou Meta Business Suite abaixo, selecione todas as fotos e cole a legenda.`
-              : 'Arte (4:5) baixada e legenda copiada! Agora abra o Instagram ou Meta Business Suite abaixo, selecione a imagem e cole a legenda.',
+              ? `${files.length} imagens (${formatDimensionsLabel}) baixadas e legenda copiada! Clique em "Abrir Instagram" ou "Meta Business Suite" abaixo para subir.`
+              : `Imagem ${formatNameLabel} (${formatDimensionsLabel}) baixada e legenda copiada! Clique em "Abrir Instagram" ou "Meta Business Suite" abaixo para subir.`,
           showWebLinks: true,
         });
       }
     } catch {
       setIgFeedback({
         tone: 'error',
-        message: 'Não foi possível preparar a arte agora. Tente baixar novamente ou copie o texto abaixo.',
+        message: 'Não foi possível preparar a arte agora. Tente baixar novamente ou copie a legenda abaixo.',
       });
     } finally {
       setIsSharingIg(false);
+      setBuildProgress(null);
     }
   };
 
-  const handleDownloadInstagramArt = async () => {
+  const handleDownloadAllImages = async () => {
     if (!selectedVehicle) return;
-    setIsSharingIg(true);
+    setIsDownloadingAll(true);
     setIgFeedback(null);
 
     try {
-      let files = igReadyFiles;
-      if (files.length === 0) {
+      const targetMode: 'single' | 'carousel' = publicPhotos.length > 1 ? 'carousel' : 'single';
+      let files: File[];
+
+      if (igMode === targetMode && igReadyFiles.length > 0) {
+        files = igReadyFiles;
+      } else {
         const built = await buildInstagramPostFiles({
           vehicle: selectedVehicle,
           profile,
           coverPhotoUrl: activeCoverUrl,
-          mode: igMode,
+          mode: targetMode,
+          format: igFormat,
           maxCarouselSlides: 10,
+          onProgress: (done, total) => setBuildProgress({ done, total }),
         });
         files = built.files;
-        setIgReadyFiles(built.files);
-        setIgPreviewUrl(built.coverDataUrl);
+        if (igMode === targetMode) {
+          setIgReadyFiles(built.files);
+          setIgPreviewUrl(built.coverDataUrl);
+        }
       }
 
-      try {
-        await navigator.clipboard.writeText(customText);
-      } catch {
-        // Ignore clipboard errors
-      }
-
+      await copyTextSafely(customText);
       triggerFilesDownload(files);
+
       setIgFeedback({
         tone: 'success',
         message:
           files.length > 1
-            ? `${files.length} imagens do carrossel (4:5) baixadas e legenda copiada! Abra o Instagram ou Meta Business Suite abaixo para publicar.`
-            : 'Arte 4:5 baixada e legenda copiada! Abra o Instagram ou Meta Business Suite abaixo para publicar.',
+            ? `Todas as ${files.length} imagens na versão ${formatNameLabel} (${formatDimensionsLabel}) foram baixadas e a legenda foi copiada!`
+            : `Imagem ${formatNameLabel} (${formatDimensionsLabel}) baixada e legenda copiada!`,
         showWebLinks: true,
       });
     } catch {
       setIgFeedback({
         tone: 'error',
-        message: 'Não foi possível baixar a imagem. Tente novamente.',
+        message: 'Não foi possível baixar todas as imagens. Tente novamente.',
       });
     } finally {
-      setIsSharingIg(false);
+      setIsDownloadingAll(false);
+      setBuildProgress(null);
     }
   };
 
@@ -333,7 +354,7 @@ export function BrokerAdStudio({
     if (!brokerSessionToken) {
       setIgFeedback({
         tone: 'error',
-        message: 'Bloqueie e entre novamente no Painel do Corretor com seu PIN para autorizar a publicação automática.',
+        message: 'Bloqueie e entre novamente no Painel do Corretor com seu PIN para autorizar o envio direto pela API.',
       });
       return;
     }
@@ -343,7 +364,11 @@ export function BrokerAdStudio({
 
     try {
       const targetMode: 'single' | 'carousel' =
-        publicPhotos.length > 1 ? 'carousel' : 'single';
+        publicPhotos.length > 1 && (igMode === 'carousel' || igFormat === 'carousel_1080')
+          ? 'carousel'
+          : 'single';
+      const postType = igFormat === 'stories_1920' ? 'story' : 'feed';
+
       let files =
         igMode === targetMode && igReadyFiles.length > 0 ? igReadyFiles : [];
 
@@ -353,6 +378,7 @@ export function BrokerAdStudio({
           profile,
           coverPhotoUrl: activeCoverUrl,
           mode: targetMode,
+          format: igFormat,
           maxCarouselSlides: 10,
           onProgress: (done, total) => setBuildProgress({ done, total }),
         });
@@ -363,14 +389,19 @@ export function BrokerAdStudio({
         files,
         caption: customText,
         brokerSessionToken,
+        postType,
       });
 
       setIgFeedback({
         tone: 'success',
         message:
-          published.publishedCount > 1
-            ? `Carrossel com ${published.publishedCount} fotos publicado automaticamente no Feed do Instagram!`
-            : 'Publicação enviada automaticamente para o Feed do Instagram!',
+          postType === 'story'
+            ? published.publishedCount > 1
+              ? `${published.publishedCount} Stories (1080×1920) publicados diretamente no seu Instagram!`
+              : 'Story (1080×1920) publicado diretamente no seu Instagram!'
+            : published.publishedCount > 1
+              ? `Carrossel 1080×1080 com ${published.publishedCount} fotos publicado diretamente no Feed do Instagram!`
+              : 'Publicação 1080×1080 enviada diretamente para o Feed do Instagram!',
         publishedPermalink: published.permalink,
       });
     } catch (err) {
@@ -379,12 +410,20 @@ export function BrokerAdStudio({
         message:
           err instanceof Error
             ? err.message
-            : 'Não foi possível publicar automaticamente pela API da Meta.',
+            : 'Não foi possível subir direto pela API da Meta.',
       });
     } finally {
       setIsPublishingApi(false);
       setBuildProgress(null);
     }
+  };
+
+  const handleDirectUploadToInstagram = async () => {
+    if (igApiStatus?.configured) {
+      await handleAutoPublishViaMeta();
+      return;
+    }
+    await handleSendToInstagram();
   };
 
   if (!selectedVehicle) {
@@ -412,14 +451,26 @@ export function BrokerAdStudio({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Left: Configuration Column */}
-      <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
-        <div>
-          <h2 className="font-display text-lg font-bold text-slate-950">
-            Configurar anúncio pronto
-          </h2>
-          <p className="text-xs text-slate-500 mt-1">
-            O texto e a arte saem com o valor anunciado, placa protegida pelo WhatsApp e chamada de financiamento no CPF.
-          </p>
+      <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="font-display text-lg font-bold text-slate-950">
+              Configurar anúncio pronto
+            </h2>
+            <p className="text-xs text-slate-500 mt-1">
+              O texto e a arte saem com o valor anunciado, placa protegida e chamada para simulação.
+            </p>
+          </div>
+          {onBackToInventory && (
+            <button
+              type="button"
+              onClick={onBackToInventory}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Estoque
+            </button>
+          )}
         </div>
 
         <div>
@@ -468,13 +519,13 @@ export function BrokerAdStudio({
 
         <div>
           <p className="text-xs font-semibold text-slate-700 mb-2">Canal de publicação</p>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 min-[440px]:grid-cols-2 gap-2">
             {CHANNELS.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setChannel(item.id)}
-                className={`px-3 py-2 text-xs font-semibold rounded-lg border text-left transition-colors cursor-pointer flex items-center gap-1.5 ${
+                className={`min-h-[42px] px-3 py-2 text-xs font-semibold rounded-lg border text-left transition-colors cursor-pointer flex items-center gap-1.5 ${
                   channel === item.id
                     ? 'bg-slate-950 text-white border-slate-950'
                     : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -534,57 +585,102 @@ export function BrokerAdStudio({
       {/* Right: Instagram 1-Click Visual Card + Editable Copy */}
       <div className="lg:col-span-7 space-y-6">
         {channel === 'instagram' && (
-          <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <Instagram className="w-4 h-4 text-pink-600" />
-                  <h3 className="font-display text-base font-bold text-slate-950">
-                    Post pronto para o Feed do Instagram (4:5)
-                  </h3>
+          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-5">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Instagram className="w-4 h-4 text-pink-600" />
+                    <h3 className="font-display text-base font-bold text-slate-950">
+                      Arte pronta para Instagram ({formatNameLabel} · {formatDimensionsLabel})
+                    </h3>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1">
+                    {igFormat === 'stories_1920'
+                      ? 'Versão vertical Stories 1080×1920 com margem segura para topo e botões do Instagram.'
+                      : 'Versão quadrada Carrossel / Feed 1080×1080 sem cortar o veículo e com chamada para simulação.'}
+                  </p>
                 </div>
-                <p className="text-xs text-slate-500 mt-1">
-                  Arte em alta resolução (1080×1350) sem cortar o veículo. Ao clicar, a legenda já vai copiada e o envio abre direto no celular.
-                </p>
+
+                {igApiStatus?.configured && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    API Meta conectada{igApiStatus.username ? ` (@${igApiStatus.username})` : ''}
+                  </span>
+                )}
               </div>
 
-              {publicPhotos.length > 1 && (
-                <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg border border-slate-200">
+              {/* Format Switcher (Carrossel 1080x1080 vs Stories 1080x1920) + Slide Count */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
+                <div className="grid grid-cols-2 sm:inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200">
                   <button
                     type="button"
-                    onClick={() => setIgMode('single')}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                      igMode === 'single'
-                        ? 'bg-white text-slate-950 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                    onClick={() => setIgFormat('carousel_1080')}
+                    className={`px-3 py-2 sm:py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+                      igFormat === 'carousel_1080'
+                        ? 'bg-slate-950 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-950'
                     }`}
                   >
-                    1 Foto (Direto p/ Instagram)
+                    Carrossel (1080×1080)
                   </button>
                   <button
                     type="button"
-                    onClick={() => setIgMode('carousel')}
-                    className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                      igMode === 'carousel'
-                        ? 'bg-white text-slate-950 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                    onClick={() => setIgFormat('stories_1920')}
+                    className={`px-3 py-2 sm:py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+                      igFormat === 'stories_1920'
+                        ? 'bg-slate-950 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-950'
                     }`}
                   >
-                    <Images className="w-3.5 h-3.5" />
-                    Carrossel ({carouselSlideCount} fotos)
+                    Stories (1080×1920)
                   </button>
                 </div>
-              )}
+
+                {publicPhotos.length > 1 && (
+                  <div className="grid grid-cols-2 sm:inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setIgMode('single')}
+                      className={`px-3 py-2 sm:py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                        igMode === 'single'
+                          ? 'bg-white text-slate-950 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      1 Foto (Capa)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIgMode('carousel')}
+                      className={`inline-flex items-center justify-center gap-1 px-3 py-2 sm:py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                        igMode === 'carousel'
+                          ? 'bg-white text-slate-950 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Images className="w-3.5 h-3.5" />
+                      Todas ({carouselSlideCount} fotos)
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
-              {/* Live 4:5 Card Preview */}
+              {/* Live Dynamic Aspect Preview (1080x1080 square or 1080x1920 9:16 story) */}
               <div className="md:col-span-6">
-                <div className="relative aspect-[4/5] w-full max-w-[320px] mx-auto rounded-xl overflow-hidden bg-slate-950 border border-slate-200 shadow-sm">
+                <div
+                  className={`relative w-full mx-auto rounded-xl overflow-hidden bg-slate-950 border border-slate-200 shadow-sm ${
+                    igFormat === 'stories_1920'
+                      ? 'aspect-[9/16] max-w-[260px]'
+                      : 'aspect-square max-w-[340px]'
+                  }`}
+                >
                   {igPreviewUrl ? (
                     <img
                       src={igPreviewUrl}
-                      alt={`Prévia do post no Instagram — ${selectedVehicle.brand} ${selectedVehicle.model}`}
+                      alt={`Prévia ${formatNameLabel} (${formatDimensionsLabel}) — ${selectedVehicle.brand} ${selectedVehicle.model}`}
                       className="w-full h-full object-contain"
                     />
                   ) : (
@@ -593,7 +689,7 @@ export function BrokerAdStudio({
                       <span>
                         {buildProgress
                           ? `Montando ${buildProgress.done}/${buildProgress.total} fotos...`
-                          : 'Montando artes 4:5...'}
+                          : `Montando arte ${formatDimensionsLabel}...`}
                       </span>
                     </div>
                   )}
@@ -613,122 +709,147 @@ export function BrokerAdStudio({
 
               {/* Actions + Cover Photo Selector */}
               <div className="md:col-span-6 flex flex-col justify-between space-y-4">
-                <div className="space-y-3">
-                  {/* Automatic Meta Graph API 1-Click Carousel Publisher */}
-                  {igApiStatus?.configured ? (
-                    <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-900">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                          API da Meta conectada
-                          {igApiStatus.username ? ` (@${igApiStatus.username})` : ''}
-                        </span>
-                      </div>
-                      {igApiStatus.tokenWarning && (
-                        <p className="text-[11px] text-amber-800">{igApiStatus.tokenWarning}</p>
-                      )}
-                      <button
-                        type="button"
-                        onClick={handleAutoPublishViaMeta}
-                        disabled={isPublishingApi || isSharingIg || isBuildingIg}
-                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-xl shadow-xs transition-colors cursor-pointer"
-                      >
-                        {isPublishingApi ? (
-                          <>
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                            {buildProgress
-                              ? `Montando ${buildProgress.done}/${buildProgress.total}...`
-                              : 'Publicando no Feed do Instagram...'}
-                          </>
-                        ) : (
-                          <>
-                            <Send className="w-4 h-4" />
-                            {carouselSlideCount > 1
-                              ? `Publicar carrossel automático (${carouselSlideCount} fotos)`
-                              : 'Publicar automático no Feed'}
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-slate-900">
-                          Publicação automática de carrossel (API Meta)
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setShowMetaGuide((prev) => !prev)}
-                          className="text-[11px] font-semibold text-blue-700 hover:underline cursor-pointer"
-                        >
-                          {showMetaGuide ? 'Ocultar passos' : 'Como ativar (grátis)'}
-                        </button>
-                      </div>
-                      {showMetaGuide ? (
-                        <ol className="text-[11px] text-slate-700 space-y-1.5 list-decimal list-inside leading-relaxed">
-                          <li>
-                            No <strong>Meta for Developers</strong>, crie um app (tipo <em>Business</em>) e adicione o produto <strong>Instagram</strong>.
-                          </li>
-                          <li>
-                            Gere um token permanente com permissões <code className="font-mono text-[10px] bg-white px-1 rounded border border-slate-200">instagram_basic</code>, <code className="font-mono text-[10px] bg-white px-1 rounded border border-slate-200">instagram_content_publish</code> e <code className="font-mono text-[10px] bg-white px-1 rounded border border-slate-200">pages_show_list</code>, e anote o <strong>ID numérico</strong> da conta profissional do Instagram.
-                          </li>
-                          <li>
-                            Em <strong>Settings → Secrets</strong> no AI Studio, adicione <code className="font-mono text-[10px] bg-white px-1 rounded border border-slate-200">META_INSTAGRAM_ACCESS_TOKEN</code> e <code className="font-mono text-[10px] bg-white px-1 rounded border border-slate-200">META_INSTAGRAM_ACCOUNT_ID</code> (e opcionalmente <code className="font-mono text-[10px] bg-white px-1 rounded border border-slate-200">BROKER_PANEL_PIN</code>).
-                          </li>
-                        </ol>
-                      ) : (
-                        <p className="text-[11px] text-slate-600 leading-relaxed">
-                          O servidor já está pronto para publicar até 10 fotos direto no Feed em 1 clique assim que você salvar o token da Meta em <strong>Settings → Secrets</strong>.
-                        </p>
-                      )}
-                    </div>
+                <div className="space-y-2.5">
+                  {igApiStatus?.configured && igApiStatus.tokenWarning && (
+                    <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                      {igApiStatus.tokenWarning}
+                    </p>
                   )}
 
+                  {/* Primary Action 1: Subir direto para o Instagram */}
                   <button
                     type="button"
-                    onClick={handleSendToInstagram}
-                    disabled={isSharingIg || isBuildingIg || isPublishingApi}
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-bold text-white bg-gradient-to-r from-pink-600 via-rose-600 to-amber-500 hover:from-pink-700 hover:via-rose-700 hover:to-amber-600 disabled:opacity-60 rounded-xl shadow-sm transition-all cursor-pointer"
+                    onClick={handleDirectUploadToInstagram}
+                    disabled={isPublishingApi || isSharingIg || isDownloadingAll || isBuildingIg}
+                    className={`w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-bold text-white disabled:opacity-60 rounded-xl shadow-sm transition-all cursor-pointer ${
+                      igApiStatus?.configured
+                        ? 'bg-emerald-700 hover:bg-emerald-800'
+                        : 'bg-gradient-to-r from-pink-600 via-rose-600 to-amber-500 hover:from-pink-700 hover:via-rose-700 hover:to-amber-600'
+                    }`}
                   >
-                    {isSharingIg ? (
+                    {isPublishingApi || isSharingIg ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        Preparando envio...
+                        {buildProgress
+                          ? `Subindo ${buildProgress.done}/${buildProgress.total}...`
+                          : igApiStatus?.configured
+                            ? `Publicando ${formatNameLabel} no Instagram...`
+                            : 'Abrindo Instagram...'}
                       </>
                     ) : isBuildingIg ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
                         {buildProgress
                           ? `Montando ${buildProgress.done}/${buildProgress.total} fotos...`
-                          : 'Montando fotos...'}
+                          : `Montando ${formatDimensionsLabel}...`}
                       </>
                     ) : (
                       <>
-                        <Share2 className="w-4 h-4" />
-                        {igMode === 'carousel' && carouselSlideCount > 1
-                          ? `Salvar carrossel (${carouselSlideCount} fotos) + copiar legenda`
-                          : 'Enviar capa direto p/ Instagram'}
+                        {igApiStatus?.configured ? (
+                          <Send className="w-4 h-4" />
+                        ) : (
+                          <Instagram className="w-4 h-4" />
+                        )}
+                        Subir direto para o Instagram ({formatNameLabel})
                       </>
                     )}
                   </button>
 
-                  {igMode === 'carousel' && carouselSlideCount > 1 && (
+                  {/* Primary Action 2: Baixar todas as imagens */}
+                  <button
+                    type="button"
+                    onClick={handleDownloadAllImages}
+                    disabled={isDownloadingAll || isSharingIg || isPublishingApi || isBuildingIg}
+                    className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-slate-950 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 border border-slate-300 rounded-xl transition-colors cursor-pointer"
+                  >
+                    {isDownloadingAll ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        {buildProgress
+                          ? `Baixando ${buildProgress.done}/${buildProgress.total}...`
+                          : 'Gerando imagens...'}
+                      </>
+                    ) : (
+                      <>
+                        <Download className="w-4 h-4" />
+                        {carouselSlideCount > 1
+                          ? `Baixar todas as imagens (${carouselSlideCount} · ${formatDimensionsLabel})`
+                          : `Baixar imagem (${formatDimensionsLabel})`}
+                      </>
+                    )}
+                  </button>
+
+                  {igApiStatus?.configured && (
+                    <button
+                      type="button"
+                      onClick={handleSendToInstagram}
+                      disabled={isSharingIg || isBuildingIg || isPublishingApi || isDownloadingAll}
+                      className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-pink-700 bg-pink-50 hover:bg-pink-100 border border-pink-200 rounded-xl transition-colors cursor-pointer"
+                    >
+                      <Instagram className="w-3.5 h-3.5" />
+                      Enviar pelo aplicativo do celular
+                    </button>
+                  )}
+
+                  {!igApiStatus?.configured && igMode === 'carousel' && carouselSlideCount > 1 && (
                     <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 leading-relaxed">
-                      <strong>Atenção no celular:</strong> o aplicativo do Instagram só aparece no compartilhamento quando envia <strong>1 foto</strong>. Para carrossel com {carouselSlideCount} fotos, toque acima, escolha <strong>Salvar {carouselSlideCount} Imagens</strong> e selecione todas juntas no Instagram.
+                      <strong>Dica no celular:</strong> para enviar 1 imagem direto para o app do Instagram selecione <strong>1 Foto (Capa)</strong>, ou toque em <strong>Baixar todas as imagens</strong> para subir o carrossel completo.
                     </p>
                   )}
 
+                  {/* Quick Copy Caption */}
                   <button
                     type="button"
-                    onClick={handleDownloadInstagramArt}
-                    disabled={isSharingIg || isBuildingIg || isPublishingApi}
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 border border-slate-200 rounded-xl transition-colors cursor-pointer"
+                    onClick={() => handleCopy(customText, 'body')}
+                    className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl transition-colors cursor-pointer"
                   >
-                    <Download className="w-4 h-4" />
-                    {igMode === 'carousel' && carouselSlideCount > 1
-                      ? `Baixar todas (${carouselSlideCount} fotos 4:5) + copiar legenda`
-                      : 'Baixar capa (4:5) + copiar legenda'}
+                    {copiedField === 'body' ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 shrink-0" />
+                        Legenda copiada!
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5 shrink-0" />
+                        Copiar legenda completa
+                      </>
+                    )}
                   </button>
+
+                  {/* Quick Reply Link (for "Comente QUERO") & WhatsApp Share */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopy(buildVehicleShareUrl(selectedVehicle.id), 'link')
+                      }
+                      title="Copiar link direto deste veículo para enviar a quem comentar QUERO"
+                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl transition-colors cursor-pointer"
+                    >
+                      {copiedField === 'link' ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                          Link copiado!
+                        </>
+                      ) : (
+                        <>
+                          <Link2 className="w-3.5 h-3.5 text-blue-700 shrink-0" />
+                          Link p/ "QUERO"
+                        </>
+                      )}
+                    </button>
+                    <a
+                      href={buildWhatsAppShareHref(
+                        buildVehicleShareMessage(selectedVehicle, profile)
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl transition-colors"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                      Enviar no WhatsApp
+                    </a>
+                  </div>
 
                   {igFeedback && (
                     <div
@@ -788,7 +909,7 @@ export function BrokerAdStudio({
                     <p className="text-xs font-semibold text-slate-700">
                       Escolher foto de capa ({publicPhotos.length} disponíveis)
                     </p>
-                    <div className="grid grid-cols-5 gap-1.5">
+                    <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
                       {publicPhotos.slice(0, 10).map((photo, idx) => {
                         const isSelected = photo.url === activeCoverUrl;
                         return (
@@ -815,16 +936,42 @@ export function BrokerAdStudio({
                   </div>
                 )}
 
-                <div className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-lg p-3 leading-relaxed">
-                  <strong className="text-slate-800">Como funciona na prática:</strong> no celular, o botão abre o menu nativo de compartilhamento direto para o <strong>Feed do Instagram</strong> e já deixa a legenda copiada para você colar. No computador, baixa as fotos prontas em 4:5 e copia a legenda.
-                </div>
+                {!igApiStatus?.configured && (
+                  <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-700">
+                        Publicação automática (API Meta)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowMetaGuide((prev) => !prev)}
+                        className="text-[11px] font-semibold text-blue-700 hover:underline cursor-pointer"
+                      >
+                        {showMetaGuide ? 'Ocultar' : 'Como ativar (opcional)'}
+                      </button>
+                    </div>
+                    {showMetaGuide && (
+                      <ol className="text-[11px] text-slate-700 space-y-1 list-decimal list-inside leading-relaxed pt-1">
+                        <li>
+                          No <strong>Meta for Developers</strong>, crie um app (tipo <em>Business</em>) e adicione o produto <strong>Instagram</strong>.
+                        </li>
+                        <li>
+                          Gere um token com <code className="font-mono text-[10px] bg-white px-1 rounded border border-slate-200">instagram_basic</code>, <code className="font-mono text-[10px] bg-white px-1 rounded border border-slate-200">instagram_content_publish</code> e <code className="font-mono text-[10px] bg-white px-1 rounded border border-slate-200">pages_show_list</code>, e pegue o ID da conta profissional.
+                        </li>
+                        <li>
+                          Adicione <code className="font-mono text-[10px] bg-white px-1 rounded border border-slate-200">META_INSTAGRAM_ACCESS_TOKEN</code> e <code className="font-mono text-[10px] bg-white px-1 rounded border border-slate-200">META_INSTAGRAM_ACCOUNT_ID</code> nos segredos do servidor.
+                        </li>
+                      </ol>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </div>
         )}
 
         {/* Editable Copy Preview + 1-Click Copy */}
-        <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
             <div>
               <p className="text-xs text-slate-500">{activeChannelMeta.label}</p>
@@ -834,14 +981,46 @@ export function BrokerAdStudio({
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {channel !== 'instagram' && (
-                <button
-                  type="button"
-                  onClick={() => setChannel('instagram')}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-pink-700 bg-pink-50 border border-pink-200 hover:bg-pink-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  <Instagram className="w-3.5 h-3.5" />
-                  Postar no Instagram
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setChannel('instagram')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-pink-700 bg-pink-50 border border-pink-200 hover:bg-pink-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Instagram className="w-3.5 h-3.5" />
+                    Postar no Instagram
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopy(buildVehicleShareUrl(selectedVehicle.id), 'link')
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    {copiedField === 'link' ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-700" />
+                        Link copiado!
+                      </>
+                    ) : (
+                      <>
+                        <Link2 className="w-3.5 h-3.5" />
+                        Copiar link
+                      </>
+                    )}
+                  </button>
+                  <a
+                    href={buildWhatsAppShareHref(
+                      buildVehicleShareMessage(selectedVehicle, profile)
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    Enviar no WhatsApp
+                  </a>
+                </>
               )}
               {channel === 'marketplace' && (
                 <button
@@ -852,7 +1031,7 @@ export function BrokerAdStudio({
                   {copiedField === 'title' ? (
                     <>
                       <Check className="w-3.5 h-3.5 text-emerald-700" />
-                      Título copiado
+                      Título copiado!
                     </>
                   ) : (
                     <>
@@ -870,7 +1049,7 @@ export function BrokerAdStudio({
                 {copiedField === 'body' ? (
                   <>
                     <Check className="w-3.5 h-3.5" />
-                    Legenda copiada
+                    Legenda copiada!
                   </>
                 ) : (
                   <>

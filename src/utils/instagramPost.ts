@@ -1,6 +1,7 @@
 import type { BrokerProfile, Vehicle } from '../types';
 import {
   calculateListingPrice,
+  copyTextSafely,
   formatListingPrice,
   formatMileage,
 } from './formatters';
@@ -10,8 +11,11 @@ export interface InstagramPhotoItem {
   label: string;
 }
 
-const CARD_WIDTH = 1080;
-const CARD_HEIGHT = 1350;
+export type InstagramFormat = 'carousel_1080' | 'stories_1920';
+
+const SQUARE_SIZE = 1080;
+const STORY_WIDTH = 1080;
+const STORY_HEIGHT = 1920;
 
 const FONT_STACK =
   '"Plus Jakarta Sans", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
@@ -81,6 +85,19 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
+function truncateToWidth(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let trimmed = text;
+  while (trimmed.length > 1 && ctx.measureText(`${trimmed}…`).width > maxWidth) {
+    trimmed = trimmed.slice(0, -1).trimEnd();
+  }
+  return `${trimmed}…`;
+}
+
 function wrapTextLines(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -110,19 +127,6 @@ function wrapTextLines(
 
   lines.push(truncateToWidth(ctx, current, maxWidth));
   return lines.slice(0, maxLines);
-}
-
-function truncateToWidth(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number
-): string {
-  if (ctx.measureText(text).width <= maxWidth) return text;
-  let trimmed = text;
-  while (trimmed.length > 1 && ctx.measureText(`${trimmed}…`).width > maxWidth) {
-    trimmed = trimmed.slice(0, -1).trimEnd();
-  }
-  return `${trimmed}…`;
 }
 
 function drawContainedPhotoWithAmbientFill(
@@ -172,7 +176,6 @@ function drawContainedPhotoWithAmbientFill(
   const drawX = stageX + (stageW - drawW) / 2;
   const drawY = stageY + (stageH - drawH) / 2;
 
-  // Subtle shadow behind uncut image
   ctx.save();
   ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
   ctx.shadowBlur = 24;
@@ -196,6 +199,10 @@ function canvasToBlob(canvas: HTMLCanvasElement, quality = 0.92): Promise<Blob> 
   });
 }
 
+// ============================================================================
+// 1. CAROUSEL / FEED SQUARE 1080x1080
+// ============================================================================
+
 export async function renderInstagramCoverCanvas(
   vehicle: Vehicle,
   profile: BrokerProfile,
@@ -203,8 +210,8 @@ export async function renderInstagramCoverCanvas(
   options?: { isCarouselCover?: boolean; totalSlides?: number }
 ): Promise<HTMLCanvasElement> {
   const canvas = document.createElement('canvas');
-  canvas.width = CARD_WIDTH;
-  canvas.height = CARD_HEIGHT;
+  canvas.width = SQUARE_SIZE;
+  canvas.height = SQUARE_SIZE;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Contexto 2D indisponível.');
 
@@ -215,132 +222,123 @@ export async function renderInstagramCoverCanvas(
 
   // Base dark slate background
   ctx.fillStyle = '#0B1120';
-  ctx.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
+  ctx.fillRect(0, 0, SQUARE_SIZE, SQUARE_SIZE);
 
   // Top emerald accent bar
   ctx.fillStyle = '#10B981';
-  ctx.fillRect(0, 0, CARD_WIDTH, 10);
+  ctx.fillRect(0, 0, SQUARE_SIZE, 8);
 
-  // Header bar (y: 10..112)
-  const headerH = 102;
+  // Header bar (y: 8..84)
   ctx.fillStyle = '#0F172A';
-  ctx.fillRect(0, 10, CARD_WIDTH, headerH);
+  ctx.fillRect(0, 8, SQUARE_SIZE, 76);
 
-  // Brand name left
   ctx.fillStyle = '#F8FAFC';
-  ctx.font = `800 28px ${FONT_STACK}`;
+  ctx.font = `800 24px ${FONT_STACK}`;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   const brandText = truncateToWidth(
     ctx,
     (profile.brandName || 'Classificados Paraíso-TO').toUpperCase(),
-    660
+    640
   );
-  ctx.fillText(brandText, 52, 62);
+  ctx.fillText(brandText, 44, 47);
 
-  // City right with small emerald indicator dot
   const cityLabel = vehicle.city || profile.city || 'Paraíso do Tocantins - TO';
-  ctx.font = `600 21px ${FONT_STACK}`;
+  ctx.font = `600 19px ${FONT_STACK}`;
   ctx.fillStyle = '#CBD5E1';
   ctx.textAlign = 'right';
-  const trimmedCity = truncateToWidth(ctx, cityLabel, 330);
-  ctx.fillText(trimmedCity, CARD_WIDTH - 52, 62);
+  const trimmedCity = truncateToWidth(ctx, cityLabel, 320);
+  ctx.fillText(trimmedCity, SQUARE_SIZE - 44, 47);
 
   const cityWidth = ctx.measureText(trimmedCity).width;
   ctx.fillStyle = '#10B981';
   ctx.beginPath();
-  ctx.arc(CARD_WIDTH - 52 - cityWidth - 16, 62, 5, 0, Math.PI * 2);
+  ctx.arc(SQUARE_SIZE - 44 - cityWidth - 14, 47, 4.5, 0, Math.PI * 2);
   ctx.fill();
 
-  // Header bottom hairline
   ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
-  ctx.fillRect(0, 112, CARD_WIDTH, 1);
+  ctx.fillRect(0, 84, SQUARE_SIZE, 1);
 
-  // Photo stage (y: 113..905 => 792px tall, ~4:3 proportion so car/moto is big and never cropped)
-  const stageY = 113;
-  const stageH = 792;
+  // Photo stage (y: 85..725 => 640px tall)
+  const stageY = 85;
+  const stageH = 640;
   try {
     const img = await loadImage(coverPhotoUrl);
-    drawContainedPhotoWithAmbientFill(ctx, img, 0, stageY, CARD_WIDTH, stageH, 10);
+    drawContainedPhotoWithAmbientFill(ctx, img, 0, stageY, SQUARE_SIZE, stageH, 10);
   } catch {
     ctx.fillStyle = '#1E293B';
-    ctx.fillRect(0, stageY, CARD_WIDTH, stageH);
+    ctx.fillRect(0, stageY, SQUARE_SIZE, stageH);
     ctx.fillStyle = '#94A3B8';
-    ctx.font = `600 26px ${FONT_STACK}`;
+    ctx.font = `600 24px ${FONT_STACK}`;
     ctx.textAlign = 'center';
-    ctx.fillText('Foto indisponível', CARD_WIDTH / 2, stageY + stageH / 2);
+    ctx.fillText('Foto indisponível', SQUARE_SIZE / 2, stageY + stageH / 2);
   }
 
-  // Smooth fade at very bottom of photo stage into info block
-  const fadeGrad = ctx.createLinearGradient(0, stageY + stageH - 96, 0, stageY + stageH);
+  // Smooth fade at bottom of photo stage
+  const fadeGrad = ctx.createLinearGradient(0, stageY + stageH - 72, 0, stageY + stageH);
   fadeGrad.addColorStop(0, 'rgba(11, 17, 32, 0)');
   fadeGrad.addColorStop(1, 'rgba(11, 17, 32, 1)');
   ctx.fillStyle = fadeGrad;
-  ctx.fillRect(0, stageY + stageH - 96, CARD_WIDTH, 96);
+  ctx.fillRect(0, stageY + stageH - 72, SQUARE_SIZE, 72);
 
-  // Optional "ABAIXO DA FIPE" crisp rectangular badge top-left of photo stage
   if (isBelowFipe) {
-    ctx.font = `800 20px ${FONT_STACK}`;
+    ctx.font = `800 18px ${FONT_STACK}`;
     const badgeText = 'ABAIXO DA FIPE';
-    const badgeW = ctx.measureText(badgeText).width + 32;
-    drawRoundedRect(ctx, 44, stageY + 28, badgeW, 44, 6);
+    const badgeW = ctx.measureText(badgeText).width + 28;
+    drawRoundedRect(ctx, 40, stageY + 22, badgeW, 38, 6);
     ctx.fillStyle = '#059669';
     ctx.fill();
     ctx.fillStyle = '#FFFFFF';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(badgeText, 60, stageY + 51);
+    ctx.fillText(badgeText, 54, stageY + 42);
   }
 
-  // Optional subtle swipe hint on bottom-right of photo stage when carousel has multiple slides
   if (options?.isCarouselCover && (options.totalSlides ?? 1) > 1) {
     const hintText = `ARRASTE PARA VER ${options.totalSlides} FOTOS →`;
-    ctx.font = `700 18px ${FONT_STACK}`;
-    const hintW = ctx.measureText(hintText).width + 28;
-    const hintX = CARD_WIDTH - 44 - hintW;
-    const hintY = stageY + stageH - 54;
-    drawRoundedRect(ctx, hintX, hintY, hintW, 38, 6);
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+    ctx.font = `700 17px ${FONT_STACK}`;
+    const hintW = ctx.measureText(hintText).width + 26;
+    const hintX = SQUARE_SIZE - 40 - hintW;
+    const hintY = stageY + stageH - 48;
+    drawRoundedRect(ctx, hintX, hintY, hintW, 36, 6);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
     ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.fillStyle = '#F8FAFC';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(hintText, hintX + 14, hintY + 20);
+    ctx.fillText(hintText, hintX + 13, hintY + 19);
   }
 
-  // Bottom editorial info block (y: 905..1350)
-  const padX = 52;
-  const contentW = CARD_WIDTH - padX * 2;
-  let cursorY = 934;
+  // Bottom editorial info block (y: 725..1080)
+  const padX = 44;
+  const contentW = SQUARE_SIZE - padX * 2;
+  let cursorY = 740;
 
-  // Eyebrow: BRAND · YEAR · BODY TYPE
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillStyle = '#34D399';
-  ctx.font = `800 22px ${FONT_STACK}`;
+  ctx.font = `800 19px ${FONT_STACK}`;
   const eyebrow = `${vehicle.brand.toUpperCase()}  ·  ${vehicle.year}  ·  ${vehicle.bodyType.toUpperCase()}`;
   ctx.fillText(truncateToWidth(ctx, eyebrow, contentW), padX, cursorY);
-  cursorY += 34;
+  cursorY += 28;
 
-  // Title: Model + Version (up to 2 lines)
   const rawTitle = `${vehicle.model} ${vehicle.version}`.trim();
-  const titleFontSize = rawTitle.length > 34 ? 40 : 46;
+  const titleFontSize = rawTitle.length > 32 ? 34 : 40;
   ctx.fillStyle = '#FFFFFF';
   ctx.font = `800 ${titleFontSize}px ${FONT_STACK}`;
   const titleLines = wrapTextLines(ctx, rawTitle, contentW, 2);
-  const titleLineHeight = titleFontSize + 8;
+  const titleLineHeight = titleFontSize + 6;
   for (const line of titleLines) {
     ctx.fillText(line, padX, cursorY);
     cursorY += titleLineHeight;
   }
 
-  // Specs row
-  cursorY += 6;
+  cursorY += 4;
   ctx.fillStyle = '#CBD5E1';
-  ctx.font = `500 24px ${FONT_STACK}`;
+  ctx.font = `500 21px ${FONT_STACK}`;
   const specs = [
     formatMileage(vehicle.mileage),
     vehicle.transmission,
@@ -352,16 +350,15 @@ export async function renderInstagramCoverCanvas(
   ctx.fillText(truncateToWidth(ctx, specs, contentW), padX, cursorY);
 
   // Horizontal rule above Price & WhatsApp CTA
-  const dividerY = 1148;
+  const dividerY = 918;
   ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
   ctx.fillRect(padX, dividerY, contentW, 1.5);
 
-  // Left: Price block
-  const priceTopY = dividerY + 26;
+  const priceTopY = dividerY + 20;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillStyle = '#94A3B8';
-  ctx.font = `700 18px ${FONT_STACK}`;
+  ctx.font = `700 16px ${FONT_STACK}`;
   ctx.fillText(
     listingPrice > 0 ? 'VALOR À VISTA / FINANCIADO' : 'CONDIÇÃO DE VENDA',
     padX,
@@ -369,24 +366,24 @@ export async function renderInstagramCoverCanvas(
   );
 
   ctx.fillStyle = '#34D399';
-  ctx.font = `800 ${listingPrice > 0 ? 58 : 48}px ${MONO_STACK}`;
-  ctx.fillText(priceLabel, padX, priceTopY + 28);
+  ctx.font = `800 ${listingPrice > 0 ? 52 : 42}px ${MONO_STACK}`;
+  ctx.fillText(priceLabel, padX, priceTopY + 24);
 
-  if (vehicle.acceptsTradeIn) {
-    ctx.fillStyle = '#CBD5E1';
-    ctx.font = `500 19px ${FONT_STACK}`;
-    ctx.fillText('Aceita troca sob avaliação · Financiamento até 60x', padX, priceTopY + 102);
-  } else {
-    ctx.fillStyle = '#CBD5E1';
-    ctx.font = `500 19px ${FONT_STACK}`;
-    ctx.fillText('Financiamento bancário em até 60x no CPF', padX, priceTopY + 102);
-  }
+  ctx.fillStyle = '#CBD5E1';
+  ctx.font = `500 17px ${FONT_STACK}`;
+  ctx.fillText(
+    vehicle.acceptsTradeIn
+      ? 'Aceita troca · Financiamento em até 60x no CPF'
+      : 'Financiamento bancário em até 60x no CPF',
+    padX,
+    priceTopY + 90
+  );
 
   // Right: WhatsApp contact box
-  const ctaW = 376;
-  const ctaH = 122;
-  const ctaX = CARD_WIDTH - padX - ctaW;
-  const ctaY = dividerY + 24;
+  const ctaW = 362;
+  const ctaH = 112;
+  const ctaX = SQUARE_SIZE - padX - ctaW;
+  const ctaY = dividerY + 18;
 
   drawRoundedRect(ctx, ctaX, ctaY, ctaW, ctaH, 12);
   ctx.fillStyle = '#0F172A';
@@ -398,20 +395,20 @@ export async function renderInstagramCoverCanvas(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   ctx.fillStyle = '#34D399';
-  ctx.font = `800 18px ${FONT_STACK}`;
-  ctx.fillText('CHAME NO WHATSAPP', ctaX + ctaW / 2, ctaY + 18);
+  ctx.font = `800 16px ${FONT_STACK}`;
+  ctx.fillText('CHAME NO WHATSAPP', ctaX + ctaW / 2, ctaY + 16);
 
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = `800 32px ${MONO_STACK}`;
+  ctx.font = `800 30px ${MONO_STACK}`;
   ctx.fillText(
     profile.whatsappNumber || '(66) 99680-9480',
     ctaX + ctaW / 2,
-    ctaY + 46
+    ctaY + 42
   );
 
   ctx.fillStyle = '#94A3B8';
-  ctx.font = `600 17px ${FONT_STACK}`;
-  ctx.fillText('Simulação rápida pelo CPF', ctaX + ctaW / 2, ctaY + 88);
+  ctx.font = `600 15px ${FONT_STACK}`;
+  ctx.fillText('Simulação rápida pelo CPF', ctaX + ctaW / 2, ctaY + 80);
 
   return canvas;
 }
@@ -424,8 +421,8 @@ export async function renderInstagramDetailSlideCanvas(
   totalSlides: number
 ): Promise<HTMLCanvasElement> {
   const canvas = document.createElement('canvas');
-  canvas.width = CARD_WIDTH;
-  canvas.height = CARD_HEIGHT;
+  canvas.width = SQUARE_SIZE;
+  canvas.height = SQUARE_SIZE;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Contexto 2D indisponível.');
 
@@ -433,87 +430,410 @@ export async function renderInstagramDetailSlideCanvas(
   const priceLabel = formatListingPrice(listingPrice);
 
   ctx.fillStyle = '#0B1120';
-  ctx.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
+  ctx.fillRect(0, 0, SQUARE_SIZE, SQUARE_SIZE);
 
   // Top emerald accent bar
   ctx.fillStyle = '#10B981';
-  ctx.fillRect(0, 0, CARD_WIDTH, 8);
+  ctx.fillRect(0, 0, SQUARE_SIZE, 8);
 
-  // Slim top bar (y: 8..96)
+  // Slim top bar (y: 8..84)
   ctx.fillStyle = '#0F172A';
-  ctx.fillRect(0, 8, CARD_WIDTH, 88);
+  ctx.fillRect(0, 8, SQUARE_SIZE, 76);
 
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   ctx.fillStyle = '#F8FAFC';
-  ctx.font = `800 26px ${FONT_STACK}`;
+  ctx.font = `800 24px ${FONT_STACK}`;
   const titleText = truncateToWidth(
     ctx,
     `${vehicle.brand} ${vehicle.model} ${vehicle.year}`,
-    660
+    640
   );
-  ctx.fillText(titleText, 48, 52);
+  ctx.fillText(titleText, 44, 46);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#34D399';
-  ctx.font = `800 28px ${MONO_STACK}`;
-  ctx.fillText(priceLabel, CARD_WIDTH - 48, 52);
+  ctx.font = `800 26px ${MONO_STACK}`;
+  ctx.fillText(priceLabel, SQUARE_SIZE - 44, 46);
 
-  // Large uncut photo stage (y: 96..1218 => 1122px tall)
-  const stageY = 96;
-  const stageH = 1122;
+  // Large uncut photo stage (y: 84..962 => 878px tall)
+  const stageY = 84;
+  const stageH = 878;
   try {
     const img = await loadImage(photoItem.url);
-    drawContainedPhotoWithAmbientFill(ctx, img, 0, stageY, CARD_WIDTH, stageH, 12);
+    drawContainedPhotoWithAmbientFill(ctx, img, 0, stageY, SQUARE_SIZE, stageH, 12);
   } catch {
     ctx.fillStyle = '#1E293B';
-    ctx.fillRect(0, stageY, CARD_WIDTH, stageH);
+    ctx.fillRect(0, stageY, SQUARE_SIZE, stageH);
   }
 
-  // Bottom bar (y: 1218..1350)
+  // Bottom bar (y: 962..1080)
   ctx.fillStyle = '#0F172A';
-  ctx.fillRect(0, 1218, CARD_WIDTH, CARD_HEIGHT - 1218);
+  ctx.fillRect(0, 962, SQUARE_SIZE, SQUARE_SIZE - 962);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
-  ctx.fillRect(0, 1218, CARD_WIDTH, 1);
+  ctx.fillRect(0, 962, SQUARE_SIZE, 1);
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `700 22px ${FONT_STACK}`;
+  ctx.fillText(
+    truncateToWidth(ctx, profile.brandName || 'Classificados Paraíso-TO', 540),
+    44,
+    986
+  );
+
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = `500 18px ${FONT_STACK}`;
+  ctx.fillText(
+    truncateToWidth(ctx, `${photoItem.label}  ·  Foto ${slideIndex + 1} de ${totalSlides}`, 540),
+    44,
+    1020
+  );
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#34D399';
+  ctx.font = `800 24px ${MONO_STACK}`;
+  ctx.fillText(
+    `WhatsApp ${profile.whatsappNumber || '(66) 99680-9480'}`,
+    SQUARE_SIZE - 44,
+    988
+  );
+
+  ctx.fillStyle = '#CBD5E1';
+  ctx.font = `500 18px ${FONT_STACK}`;
+  ctx.fillText('Financiamento em até 60x no CPF', SQUARE_SIZE - 44, 1022);
+
+  return canvas;
+}
+
+// ============================================================================
+// 2. STORIES VERTICAL 1080x1920
+// ============================================================================
+
+export async function renderInstagramStoryCoverCanvas(
+  vehicle: Vehicle,
+  profile: BrokerProfile,
+  coverPhotoUrl: string,
+  options?: { slideNumber?: number; totalSlides?: number }
+): Promise<HTMLCanvasElement> {
+  const canvas = document.createElement('canvas');
+  canvas.width = STORY_WIDTH;
+  canvas.height = STORY_HEIGHT;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Contexto 2D indisponível.');
+
+  const listingPrice = calculateListingPrice(vehicle);
+  const priceLabel = formatListingPrice(listingPrice);
+  const isBelowFipe =
+    listingPrice > 0 && vehicle.fipePrice > 0 && listingPrice < vehicle.fipePrice;
+  const padX = 56;
+  const contentW = STORY_WIDTH - padX * 2;
+
+  // Full vertical dark slate canvas
+  ctx.fillStyle = '#0B1120';
+  ctx.fillRect(0, 0, STORY_WIDTH, STORY_HEIGHT);
+
+  // Subtle top accent strip
+  ctx.fillStyle = '#10B981';
+  ctx.fillRect(0, 0, STORY_WIDTH, 10);
+
+  // Safe top zone header (starts at y=160 to clear Instagram Stories username/progress bar)
+  const headerY = 152;
+  drawRoundedRect(ctx, padX, headerY, contentW, 74, 14);
+  ctx.fillStyle = '#111C33';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = `800 24px ${FONT_STACK}`;
+  ctx.fillText(
+    truncateToWidth(
+      ctx,
+      (profile.brandName || 'Classificados Paraíso-TO').toUpperCase(),
+      600
+    ),
+    padX + 24,
+    headerY + 38
+  );
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#34D399';
+  ctx.font = `700 20px ${FONT_STACK}`;
+  const rightTopLabel =
+    options?.totalSlides && options.totalSlides > 1
+      ? `${options.slideNumber ?? 1}/${options.totalSlides} · ${vehicle.city || profile.city}`
+      : vehicle.city || profile.city || 'Paraíso-TO';
+  ctx.fillText(truncateToWidth(ctx, rightTopLabel, 320), STORY_WIDTH - padX - 24, headerY + 38);
+
+  // Title & Specs Header Block (y: 254..450)
+  let cursorY = 256;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#34D399';
+  ctx.font = `800 23px ${FONT_STACK}`;
+  ctx.fillText(
+    truncateToWidth(
+      ctx,
+      `${vehicle.brand.toUpperCase()}  ·  ${vehicle.year}  ·  ${vehicle.bodyType.toUpperCase()}`,
+      contentW
+    ),
+    padX,
+    cursorY
+  );
+  cursorY += 36;
+
+  const rawTitle = `${vehicle.model} ${vehicle.version}`.trim();
+  const titleFontSize = rawTitle.length > 28 ? 44 : 52;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `800 ${titleFontSize}px ${FONT_STACK}`;
+  const titleLines = wrapTextLines(ctx, rawTitle, contentW, 2);
+  for (const line of titleLines) {
+    ctx.fillText(line, padX, cursorY);
+    cursorY += titleFontSize + 8;
+  }
+
+  cursorY += 6;
+  ctx.fillStyle = '#CBD5E1';
+  ctx.font = `500 23px ${FONT_STACK}`;
+  const specs = [
+    formatMileage(vehicle.mileage),
+    vehicle.transmission,
+    vehicle.fuel,
+    vehicle.color,
+  ]
+    .filter(Boolean)
+    .join('  •  ');
+  ctx.fillText(truncateToWidth(ctx, specs, contentW), padX, cursorY);
+
+  // Giant Uncut Photo Stage (y: 472..1312 => 840px tall)
+  const stageY = 472;
+  const stageH = 840;
+  try {
+    const img = await loadImage(coverPhotoUrl);
+    drawContainedPhotoWithAmbientFill(ctx, img, 0, stageY, STORY_WIDTH, stageH, 12);
+  } catch {
+    ctx.fillStyle = '#1E293B';
+    ctx.fillRect(0, stageY, STORY_WIDTH, stageH);
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = `600 26px ${FONT_STACK}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('Foto indisponível', STORY_WIDTH / 2, stageY + stageH / 2);
+  }
+
+  if (isBelowFipe) {
+    ctx.font = `800 20px ${FONT_STACK}`;
+    const badgeText = 'ABAIXO DA TABELA FIPE';
+    const badgeW = ctx.measureText(badgeText).width + 32;
+    drawRoundedRect(ctx, padX, stageY + 26, badgeW, 44, 8);
+    ctx.fillStyle = '#059669';
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(badgeText, padX + 16, stageY + 49);
+  }
+
+  // Offer & CTA Card (y: 1344..1692 => cleanly above Instagram bottom ~225px UI overlay)
+  const cardX = padX;
+  const cardY = 1344;
+  const cardW = contentW;
+  const cardH = 344;
+
+  drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 20);
+  ctx.fillStyle = '#0F172A';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(16, 185, 129, 0.55)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = `700 19px ${FONT_STACK}`;
+  ctx.fillText(
+    listingPrice > 0 ? 'VALOR À VISTA / FINANCIADO' : 'CONDIÇÃO DE VENDA',
+    cardX + 34,
+    cardY + 28
+  );
+
+  ctx.fillStyle = '#34D399';
+  ctx.font = `800 ${listingPrice > 0 ? 64 : 50}px ${MONO_STACK}`;
+  ctx.fillText(priceLabel, cardX + 34, cardY + 58);
+
+  ctx.fillStyle = '#E2E8F0';
+  ctx.font = `600 21px ${FONT_STACK}`;
+  ctx.fillText(
+    vehicle.acceptsTradeIn
+      ? 'Financiamos em até 60x · Passamos cartão · Aceita troca'
+      : 'Financiamos em até 60x no CPF · Passamos cartão de crédito',
+    cardX + 34,
+    cardY + 138
+  );
+
+  // Inner WhatsApp CTA strip inside card
+  const waBoxX = cardX + 28;
+  const waBoxY = cardY + 190;
+  const waBoxW = cardW - 56;
+  const waBoxH = 122;
+
+  drawRoundedRect(ctx, waBoxX, waBoxY, waBoxW, waBoxH, 14);
+  ctx.fillStyle = '#064E3B';
+  ctx.fill();
+  ctx.strokeStyle = '#10B981';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#6EE7B7';
+  ctx.font = `800 19px ${FONT_STACK}`;
+  ctx.fillText('CHAME NO WHATSAPP PARA SIMULAÇÃO', STORY_WIDTH / 2, waBoxY + 18);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `800 38px ${MONO_STACK}`;
+  ctx.fillText(
+    profile.whatsappNumber || '(66) 99680-9480',
+    STORY_WIDTH / 2,
+    waBoxY + 46
+  );
+
+  ctx.fillStyle = '#D1FAE5';
+  ctx.font = `600 18px ${FONT_STACK}`;
+  ctx.fillText('Responda "QUERO" para receber o link de simulação', STORY_WIDTH / 2, waBoxY + 90);
+
+  // Quiet brand marker in safe lower margin
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#64748B';
+  ctx.font = `600 19px ${FONT_STACK}`;
+  ctx.fillText(
+    truncateToWidth(
+      ctx,
+      `${profile.brandName || 'Classificados Paraíso-TO'} · ${profile.city || 'Paraíso-TO'}`,
+      contentW
+    ),
+    STORY_WIDTH / 2,
+    1730
+  );
+
+  return canvas;
+}
+
+export async function renderInstagramStoryDetailSlideCanvas(
+  vehicle: Vehicle,
+  profile: BrokerProfile,
+  photoItem: InstagramPhotoItem,
+  slideIndex: number,
+  totalSlides: number
+): Promise<HTMLCanvasElement> {
+  const canvas = document.createElement('canvas');
+  canvas.width = STORY_WIDTH;
+  canvas.height = STORY_HEIGHT;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Contexto 2D indisponível.');
+
+  const listingPrice = calculateListingPrice(vehicle);
+  const priceLabel = formatListingPrice(listingPrice);
+  const padX = 56;
+  const contentW = STORY_WIDTH - padX * 2;
+
+  ctx.fillStyle = '#0B1120';
+  ctx.fillRect(0, 0, STORY_WIDTH, STORY_HEIGHT);
+
+  ctx.fillStyle = '#10B981';
+  ctx.fillRect(0, 0, STORY_WIDTH, 10);
+
+  // Top safe header (y: 152..244)
+  ctx.fillStyle = '#0F172A';
+  ctx.fillRect(0, 152, STORY_WIDTH, 92);
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `800 28px ${FONT_STACK}`;
+  ctx.fillText(
+    truncateToWidth(ctx, `${vehicle.brand} ${vehicle.model} ${vehicle.year}`, 620),
+    padX,
+    198
+  );
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#34D399';
+  ctx.font = `800 30px ${MONO_STACK}`;
+  ctx.fillText(priceLabel, STORY_WIDTH - padX, 198);
+
+  // Huge Uncut Photo Stage (y: 268..1488 => 1220px tall)
+  const stageY = 268;
+  const stageH = 1220;
+  try {
+    const img = await loadImage(photoItem.url);
+    drawContainedPhotoWithAmbientFill(ctx, img, 0, stageY, STORY_WIDTH, stageH, 14);
+  } catch {
+    ctx.fillStyle = '#1E293B';
+    ctx.fillRect(0, stageY, STORY_WIDTH, stageH);
+  }
+
+  // Bottom Story Card (y: 1516..1688)
+  drawRoundedRect(ctx, padX, 1516, contentW, 172, 18);
+  ctx.fillStyle = '#0F172A';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(16, 185, 129, 0.5)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillStyle = '#FFFFFF';
   ctx.font = `700 24px ${FONT_STACK}`;
   ctx.fillText(
-    truncateToWidth(ctx, profile.brandName || 'Classificados Paraíso-TO', 560),
-    48,
-    1244
+    truncateToWidth(ctx, `${photoItem.label}  ·  Foto ${slideIndex + 1} de ${totalSlides}`, 520),
+    padX + 28,
+    1546
   );
 
   ctx.fillStyle = '#94A3B8';
   ctx.font = `500 20px ${FONT_STACK}`;
   ctx.fillText(
-    truncateToWidth(ctx, `${photoItem.label}  ·  Foto ${slideIndex + 1} de ${totalSlides}`, 560),
-    48,
-    1280
+    truncateToWidth(ctx, profile.brandName || 'Classificados Paraíso-TO', 520),
+    padX + 28,
+    1584
   );
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#34D399';
   ctx.font = `800 26px ${MONO_STACK}`;
   ctx.fillText(
-    `WhatsApp ${profile.whatsappNumber || '(66) 99680-9480'}`,
-    CARD_WIDTH - 48,
-    1248
+    profile.whatsappNumber || '(66) 99680-9480',
+    STORY_WIDTH - padX - 28,
+    1546
   );
 
   ctx.fillStyle = '#CBD5E1';
-  ctx.font = `500 19px ${FONT_STACK}`;
-  ctx.fillText('Financiamento em até 60x no CPF', CARD_WIDTH - 48, 1284);
+  ctx.font = `600 19px ${FONT_STACK}`;
+  ctx.fillText('Simulação rápida · Até 60x', STORY_WIDTH - padX - 28, 1584);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#D1FAE5';
+  ctx.font = `600 19px ${FONT_STACK}`;
+  ctx.fillText('Responda "QUERO" ou chame no WhatsApp para simular', STORY_WIDTH / 2, 1636);
 
   return canvas;
 }
+
+// ============================================================================
+// BUILDER & SHARE HELPERS
+// ============================================================================
 
 export async function buildInstagramPostFiles(params: {
   vehicle: Vehicle;
   profile: BrokerProfile;
   coverPhotoUrl: string;
+  format?: InstagramFormat;
   mode: 'single' | 'carousel';
   maxCarouselSlides?: number;
   onProgress?: (done: number, total: number) => void;
@@ -522,16 +842,17 @@ export async function buildInstagramPostFiles(params: {
     vehicle,
     profile,
     coverPhotoUrl,
+    format = 'carousel_1080',
     mode,
     maxCarouselSlides = 10,
     onProgress,
   } = params;
   const slug = slugifyFileName(`${vehicle.brand}-${vehicle.model}-${vehicle.year}`) || 'veiculo';
+  const dimTag = format === 'stories_1920' ? 'stories-1080x1920' : 'carrossel-1080x1080';
 
   const allPhotos = getPublicVehiclePhotos(vehicle);
   const orderedPhotos: InstagramPhotoItem[] = [];
 
-  // Ensure selected cover photo is slide 1
   const selectedMatch = allPhotos.find((p) => p.url === coverPhotoUrl);
   orderedPhotos.push(selectedMatch ?? { url: coverPhotoUrl, label: 'Foto principal' });
 
@@ -547,15 +868,22 @@ export async function buildInstagramPostFiles(params: {
   const totalSlides = orderedPhotos.length;
   onProgress?.(0, totalSlides);
 
-  const coverCanvas = await renderInstagramCoverCanvas(vehicle, profile, orderedPhotos[0].url, {
-    isCarouselCover: mode === 'carousel' && totalSlides > 1,
-    totalSlides,
-  });
+  const coverCanvas =
+    format === 'stories_1920'
+      ? await renderInstagramStoryCoverCanvas(vehicle, profile, orderedPhotos[0].url, {
+          slideNumber: 1,
+          totalSlides,
+        })
+      : await renderInstagramCoverCanvas(vehicle, profile, orderedPhotos[0].url, {
+          isCarouselCover: mode === 'carousel' && totalSlides > 1,
+          totalSlides,
+        });
+
   const coverDataUrl = coverCanvas.toDataURL('image/jpeg', 0.9);
   const coverBlob = await canvasToBlob(coverCanvas, 0.92);
 
   const files: File[] = [
-    new File([coverBlob], `instagram-${slug}-01-capa.jpg`, {
+    new File([coverBlob], `instagram-${slug}-${dimTag}-01-capa.jpg`, {
       type: 'image/jpeg',
     }),
   ];
@@ -563,17 +891,26 @@ export async function buildInstagramPostFiles(params: {
 
   if (mode === 'carousel' && totalSlides > 1) {
     for (let i = 1; i < totalSlides; i++) {
-      const slideCanvas = await renderInstagramDetailSlideCanvas(
-        vehicle,
-        profile,
-        orderedPhotos[i],
-        i,
-        totalSlides
-      );
+      const slideCanvas =
+        format === 'stories_1920'
+          ? await renderInstagramStoryDetailSlideCanvas(
+              vehicle,
+              profile,
+              orderedPhotos[i],
+              i,
+              totalSlides
+            )
+          : await renderInstagramDetailSlideCanvas(
+              vehicle,
+              profile,
+              orderedPhotos[i],
+              i,
+              totalSlides
+            );
       const slideBlob = await canvasToBlob(slideCanvas, 0.9);
       const num = String(i + 1).padStart(2, '0');
       files.push(
-        new File([slideBlob], `instagram-${slug}-${num}.jpg`, {
+        new File([slideBlob], `instagram-${slug}-${dimTag}-${num}.jpg`, {
           type: 'image/jpeg',
         })
       );
@@ -594,8 +931,8 @@ export function triggerFilesDownload(files: File[]): void {
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(url), 3000);
-    }, index * 260);
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    }, index * 320);
   });
 }
 
@@ -637,24 +974,13 @@ export async function shareOrDownloadInstagramFiles(params: {
 }> {
   const { files, caption, title } = params;
 
-  // Fire clipboard copy without delaying user gesture for native share
   let copiedCaption = false;
-  const copyPromise =
-    typeof navigator !== 'undefined' && navigator.clipboard?.writeText
-      ? navigator.clipboard
-          .writeText(caption)
-          .then(() => {
-            copiedCaption = true;
-          })
-          .catch(() => {
-            copiedCaption = false;
-          })
-      : Promise.resolve();
+  const copyPromise = copyTextSafely(caption).then((ok) => {
+    copiedCaption = ok;
+  });
 
   if (canUseNativeFileShare(files)) {
     try {
-      // On iOS, sharing only { files } keeps the Share Sheet strictly in image mode
-      // ("Salvar X Imagens" / Instagram) while the caption is already copied to clipboard.
       const shareData: ShareData = isIOSDevice()
         ? { files, title }
         : { files, title, text: caption };
@@ -670,7 +996,6 @@ export async function shareOrDownloadInstagramFiles(params: {
         await copyPromise;
         return { mode: 'needs_tap', copiedCaption };
       }
-      // Fall through to direct download on unsupported/iframe restriction
     }
   }
 
@@ -715,8 +1040,9 @@ export async function publishInstagramCarouselViaApi(params: {
   files: File[];
   caption: string;
   brokerSessionToken: string;
+  postType?: 'feed' | 'story';
 }): Promise<{ mediaId: string; permalink: string | null; publishedCount: number }> {
-  const { files, caption, brokerSessionToken } = params;
+  const { files, caption, brokerSessionToken, postType = 'feed' } = params;
   const images = await Promise.all(files.map((f) => fileToDataUrl(f)));
 
   const res = await fetch('/api/instagram/publish', {
@@ -728,6 +1054,7 @@ export async function publishInstagramCarouselViaApi(params: {
     body: JSON.stringify({
       images,
       caption,
+      postType,
     }),
   });
 

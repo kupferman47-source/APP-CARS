@@ -22,7 +22,7 @@ import type {
   VehiclePhoto,
   VehicleStatus,
 } from './types';
-import { Header } from './components/Header';
+import { Header, VerifiedSeal } from './components/Header';
 import { StorefrontView } from './components/StorefrontView';
 import { VehicleDetailModal } from './components/VehicleDetailModal';
 import { SellerIntakeView } from './components/SellerIntakeView';
@@ -32,8 +32,8 @@ import { downloadBrokerVCard } from './utils/formatters';
 
 const STORAGE_KEYS = {
   vehicles: 'paraiso_to_vehicles_v36',
-  leads: 'paraiso_to_leads_v3',
-  prospects: 'paraiso_to_prospects_v3',
+  leads: 'paraiso_to_leads_v4',
+  prospects: 'paraiso_to_prospects_v4',
   profile: 'paraiso_to_profile_v9',
 };
 
@@ -306,6 +306,12 @@ export default function App() {
     );
   };
 
+  const handleDeleteVehicle = (id: string) => {
+    hasMutatedVehiclesRef.current = true;
+    setVehicles((prev) => prev.filter((v) => v.id !== id));
+    setSelectedVehicle((prev) => (prev && prev.id === id ? null : prev));
+  };
+
   const handleUpdateVehicleCommission = (
     id: string,
     commissionType: CommissionType,
@@ -479,6 +485,8 @@ export default function App() {
             onUpdateVehicleStatus={handleUpdateVehicleStatus}
             onUpdateVehicleCommission={handleUpdateVehicleCommission}
             onUpdateVehiclePhotos={handleUpdateVehiclePhotos}
+            onDeleteVehicle={handleDeleteVehicle}
+            onPreviewVehicle={(v) => handleSelectVehicle(v)}
             onAddVehicleManually={handleBrokerAddVehicle}
             onImportVehicles={handleImportVehicles}
             onUpdateLeadStage={handleUpdateLeadStage}
@@ -492,11 +500,12 @@ export default function App() {
       </main>
 
       {/* Quiet Editorial Footer */}
-      <footer className="bg-white border-t border-slate-200 mt-auto pb-20 md:pb-0">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-500">
+      <footer className="bg-white border-t border-slate-200 mt-auto pb-24 md:pb-0">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-5 text-xs text-slate-500">
           <div>
-            <p className="font-display text-sm font-bold text-slate-900">
-              {profile.brandName}
+            <p className="inline-flex items-center gap-1.5 font-display text-sm font-bold text-slate-900">
+              <span>{profile.brandName}</span>
+              <VerifiedSeal className="w-4 h-4" />
             </p>
             <p className="mt-0.5 text-slate-600">
               {profile.tagline}
@@ -505,7 +514,7 @@ export default function App() {
               {profile.city} · WhatsApp {profile.whatsappNumber}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-6">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
             <button
               type="button"
               onClick={() => downloadBrokerVCard(profile)}

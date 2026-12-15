@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { AlertCircle, Bike, Car, Check, ChevronLeft, ChevronRight, ExternalLink, Instagram, Link2, Loader2, Maximize2, MessageCircle, Share2, ShieldCheck, UserPlus, X } from 'lucide-react';
+import { AlertCircle, Bike, Car, Check, ChevronLeft, ChevronRight, Download, ExternalLink, Instagram, Link2, Loader2, Maximize2, MessageCircle, Share2, ShieldCheck, UserPlus, X } from 'lucide-react';
 import type { BrokerProfile, BuyerLead, BuyerTradeInKind, IncomeProfile, Vehicle } from '../types';
 import {
   buildVehicleShareMessage,
@@ -7,6 +7,7 @@ import {
   buildWhatsAppHref,
   buildWhatsAppShareHref,
   calculateListingPrice,
+  copyTextSafely,
   downloadBrokerVCard,
   formatBRL,
   formatCPFInput,
@@ -20,6 +21,8 @@ import {
 import {
   buildInstagramPostFiles,
   shareOrDownloadInstagramFiles,
+  triggerFilesDownload,
+  type InstagramFormat,
 } from '../utils/instagramPost';
 import { VehicleImage } from './VehicleImage';
 
@@ -65,10 +68,12 @@ export function VehicleDetailModal({
   const [linkCopied, setLinkCopied] = useState(false);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
-  const [postingIgMode, setPostingIgMode] = useState<'single' | 'carousel' | null>(null);
+  const [igFormat, setIgFormat] = useState<InstagramFormat>('carousel_1080');
+  const [postingIgMode, setPostingIgMode] = useState<'single' | 'download_all' | null>(null);
   const [igBuildProgress, setIgBuildProgress] = useState<{ done: number; total: number } | null>(null);
   const [cachedIgFiles, setCachedIgFiles] = useState<{
     coverUrl: string;
+    format: InstagramFormat;
     mode: 'single' | 'carousel';
     files: File[];
   } | null>(null);
@@ -103,6 +108,7 @@ export function VehicleDetailModal({
       setLinkCopied(false);
       setActivePhotoIndex(0);
       setLightboxOpen(false);
+      setIgFormat('carousel_1080');
       setPostingIgMode(null);
       setIgBuildProgress(null);
       setCachedIgFiles(null);
@@ -229,11 +235,11 @@ export function VehicleDetailModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="vehicle-modal-title"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-6 bg-slate-950/60 backdrop-blur-xs overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 lg:p-6 bg-slate-950/60 backdrop-blur-xs overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-5xl bg-white rounded-t-2xl sm:rounded-xl border-t sm:border border-slate-200 shadow-2xl overflow-hidden sm:my-auto max-h-[94dvh] sm:max-h-[92vh] flex flex-col"
+        className="relative w-full max-w-3xl lg:max-w-5xl bg-white rounded-t-2xl sm:rounded-xl border-t sm:border border-slate-200 shadow-2xl overflow-hidden sm:my-auto max-h-[94dvh] sm:max-h-[92vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Modal Header */}
@@ -334,7 +340,7 @@ export function VehicleDetailModal({
               </div>
 
               {hasMultiplePhotos && (
-                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
                   {galleryPhotos.map((photo, idx) => (
                     <button
                       key={photo.slotId}
@@ -414,13 +420,52 @@ export function VehicleDetailModal({
             </div>
 
             <div className="pt-3 border-t border-slate-200 space-y-2.5">
-              <div className="flex flex-wrap items-center gap-2">
+              {/* Instagram Format Selector: Carrossel 1080x1080 vs Stories 1080x1920 */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-600">
+                  Versão Instagram:
+                </span>
+                <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIgFormat('carousel_1080');
+                      setInstagramStatus(null);
+                    }}
+                    className={`px-2.5 py-1.5 text-[11px] font-bold rounded-md transition-colors cursor-pointer ${
+                      igFormat === 'carousel_1080'
+                        ? 'bg-slate-950 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-950'
+                    }`}
+                  >
+                    Carrossel (1080×1080)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIgFormat('stories_1920');
+                      setInstagramStatus(null);
+                    }}
+                    className={`px-2.5 py-1.5 text-[11px] font-bold rounded-md transition-colors cursor-pointer ${
+                      igFormat === 'stories_1920'
+                        ? 'bg-slate-950 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-950'
+                    }`}
+                  >
+                    Stories (1080×1920)
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 min-[440px]:grid-cols-2 gap-2">
                 <button
                   type="button"
                   disabled={postingIgMode !== null}
                   onClick={async () => {
                     setPostingIgMode('single');
                     setInstagramStatus(null);
+                    const dimLabel = igFormat === 'stories_1920' ? '1080×1920' : '1080×1080';
+                    const nameLabel = igFormat === 'stories_1920' ? 'Stories' : 'Carrossel';
                     try {
                       const coverUrl = currentPhoto?.dataUrl || vehicle.imageUrl;
                       let files: File[];
@@ -428,6 +473,7 @@ export function VehicleDetailModal({
                       if (
                         cachedIgFiles &&
                         cachedIgFiles.coverUrl === coverUrl &&
+                        cachedIgFiles.format === igFormat &&
                         cachedIgFiles.mode === 'single' &&
                         cachedIgFiles.files.length === 1
                       ) {
@@ -438,9 +484,10 @@ export function VehicleDetailModal({
                           profile,
                           coverPhotoUrl: coverUrl,
                           mode: 'single',
+                          format: igFormat,
                         });
                         files = built.files;
-                        setCachedIgFiles({ coverUrl, mode: 'single', files });
+                        setCachedIgFiles({ coverUrl, format: igFormat, mode: 'single', files });
                       }
 
                       const igCopy = generateVehicleAdCopy(vehicle, profile, {
@@ -456,135 +503,116 @@ export function VehicleDetailModal({
                       });
                       if (result.mode === 'shared') {
                         setInstagramStatus(
-                          'Compartilhamento aberto com a capa 4:5 e legenda copiada! Escolha o ícone do Instagram e cole a legenda.'
+                          `Compartilhamento aberto (${nameLabel} ${dimLabel}) e legenda copiada! Escolha o Instagram e publique.`
                         );
                       } else if (result.mode === 'needs_tap') {
                         setInstagramStatus(
-                          'Capa 4:5 pronta! Toque mais uma vez em "Enviar capa agora" para abrir o ícone do Instagram.'
+                          `Arte ${nameLabel} (${dimLabel}) pronta! Toque mais uma vez em "Subir direto p/ Instagram" para abrir o app.`
                         );
                       } else if (result.mode === 'downloaded') {
                         setInstagramStatus(
-                          'Arte 4:5 baixada e legenda copiada! Abra o Instagram ou Meta Business Suite abaixo e cole a legenda.'
+                          `Arte ${nameLabel} (${dimLabel}) baixada e legenda copiada! Abra o Instagram ou Meta Business Suite abaixo para subir.`
                         );
                       }
                     } catch {
-                      setInstagramStatus('Não foi possível gerar a capa agora. Tente novamente.');
+                      setInstagramStatus('Não foi possível gerar a arte agora. Tente novamente.');
                     } finally {
                       setPostingIgMode(null);
                     }
                   }}
-                  className="w-full sm:w-auto flex-1 min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-bold text-white bg-gradient-to-r from-pink-600 via-rose-600 to-amber-500 hover:from-pink-700 hover:via-rose-700 hover:to-amber-600 disabled:opacity-60 rounded-lg shadow-xs transition-all whitespace-nowrap cursor-pointer"
+                  className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-bold text-white bg-gradient-to-r from-pink-600 via-rose-600 to-amber-500 hover:from-pink-700 hover:via-rose-700 hover:to-amber-600 disabled:opacity-60 rounded-lg shadow-xs transition-all whitespace-nowrap cursor-pointer"
                 >
                   {postingIgMode === 'single' ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                      Gerando capa 4:5...
-                    </>
-                  ) : cachedIgFiles &&
-                    cachedIgFiles.mode === 'single' &&
-                    cachedIgFiles.coverUrl === (currentPhoto?.dataUrl || vehicle.imageUrl) ? (
-                    <>
-                      <Instagram className="w-3.5 h-3.5 shrink-0" />
-                      Enviar capa agora (Instagram)
+                      Gerando {igFormat === 'stories_1920' ? '1080×1920' : '1080×1080'}...
                     </>
                   ) : (
                     <>
                       <Instagram className="w-3.5 h-3.5 shrink-0" />
-                      Direto p/ Instagram (1 foto)
+                      Subir direto p/ Instagram
                     </>
                   )}
                 </button>
-                {galleryPhotos.length > 1 && (
-                  <button
-                    type="button"
-                    disabled={postingIgMode !== null}
-                    onClick={async () => {
-                      setPostingIgMode('carousel');
-                      setInstagramStatus(null);
-                      try {
-                        const coverUrl = currentPhoto?.dataUrl || vehicle.imageUrl;
-                        let files: File[];
+                <button
+                  type="button"
+                  disabled={postingIgMode !== null}
+                  onClick={async () => {
+                    setPostingIgMode('download_all');
+                    setInstagramStatus(null);
+                    const dimLabel = igFormat === 'stories_1920' ? '1080×1920' : '1080×1080';
+                    const nameLabel = igFormat === 'stories_1920' ? 'Stories' : 'Carrossel';
+                    const targetMode: 'single' | 'carousel' =
+                      galleryPhotos.length > 1 ? 'carousel' : 'single';
+                    try {
+                      const coverUrl = currentPhoto?.dataUrl || vehicle.imageUrl;
+                      let files: File[];
 
-                        if (
-                          cachedIgFiles &&
-                          cachedIgFiles.coverUrl === coverUrl &&
-                          cachedIgFiles.mode === 'carousel' &&
-                          cachedIgFiles.files.length > 1
-                        ) {
-                          files = cachedIgFiles.files;
-                        } else {
-                          const built = await buildInstagramPostFiles({
-                            vehicle,
-                            profile,
-                            coverPhotoUrl: coverUrl,
-                            mode: 'carousel',
-                            maxCarouselSlides: 10,
-                            onProgress: (done, total) => setIgBuildProgress({ done, total }),
-                          });
-                          files = built.files;
-                          setCachedIgFiles({ coverUrl, mode: 'carousel', files });
-                        }
-
-                        const igCopy = generateVehicleAdCopy(vehicle, profile, {
-                          channel: 'instagram',
-                          includeFinancingHook: true,
-                          includeCardDownPayment: true,
-                          includeZeroDownOption: false,
+                      if (
+                        cachedIgFiles &&
+                        cachedIgFiles.coverUrl === coverUrl &&
+                        cachedIgFiles.format === igFormat &&
+                        cachedIgFiles.mode === targetMode &&
+                        cachedIgFiles.files.length > 0
+                      ) {
+                        files = cachedIgFiles.files;
+                      } else {
+                        const built = await buildInstagramPostFiles({
+                          vehicle,
+                          profile,
+                          coverPhotoUrl: coverUrl,
+                          mode: targetMode,
+                          format: igFormat,
+                          maxCarouselSlides: 10,
+                          onProgress: (done, total) => setIgBuildProgress({ done, total }),
                         });
-                        const result = await shareOrDownloadInstagramFiles({
-                          files,
-                          caption: igCopy.body,
-                          title: `${vehicle.brand} ${vehicle.model} ${vehicle.year}`,
-                        });
-                        if (result.mode === 'shared') {
-                          setInstagramStatus(
-                            `Carrossel com ${files.length} fotos pronto e legenda copiada! Toque em "Salvar ${files.length} Imagens" na galeria e depois clique em "Abrir Instagram" abaixo para selecionar todas no carrossel (o Instagram só aceita 1 foto no envio direto).`
-                          );
-                        } else if (result.mode === 'needs_tap') {
-                          setInstagramStatus(
-                            `Todas as ${files.length} fotos do carrossel já estão prontas! Toque mais uma vez em "Salvar ${files.length} fotos" para abrir o menu e salvar na galeria.`
-                          );
-                        } else if (result.mode === 'downloaded') {
-                          setInstagramStatus(
-                            `Todas as ${files.length} fotos (4:5) foram baixadas e a legenda foi copiada! Abra o Instagram ou Meta Business Suite abaixo para subir o carrossel.`
-                          );
-                        }
-                      } catch {
-                        setInstagramStatus('Não foi possível gerar o carrossel agora. Tente novamente.');
-                      } finally {
-                        setPostingIgMode(null);
-                        setIgBuildProgress(null);
+                        files = built.files;
+                        setCachedIgFiles({ coverUrl, format: igFormat, mode: targetMode, files });
                       }
-                    }}
-                    className="w-full sm:w-auto flex-1 min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-pink-800 bg-pink-50 hover:bg-pink-100 border border-pink-200 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    {postingIgMode === 'carousel' ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                        {igBuildProgress
-                          ? `Gerando ${igBuildProgress.done}/${igBuildProgress.total}...`
-                          : 'Gerando carrossel...'}
-                      </>
-                    ) : cachedIgFiles &&
-                      cachedIgFiles.mode === 'carousel' &&
-                      cachedIgFiles.coverUrl === (currentPhoto?.dataUrl || vehicle.imageUrl) ? (
-                      <>
-                        <Instagram className="w-3.5 h-3.5 shrink-0" />
-                        Salvar {cachedIgFiles.files.length} fotos prontas
-                      </>
-                    ) : (
-                      <>
-                        <Instagram className="w-3.5 h-3.5 shrink-0" />
-                        Carrossel ({Math.min(10, galleryPhotos.length)} fotos)
-                      </>
-                    )}
-                  </button>
-                )}
+
+                      const igCopy = generateVehicleAdCopy(vehicle, profile, {
+                        channel: 'instagram',
+                        includeFinancingHook: true,
+                        includeCardDownPayment: true,
+                        includeZeroDownOption: false,
+                      });
+                      await copyTextSafely(igCopy.body);
+                      triggerFilesDownload(files);
+                      setInstagramStatus(
+                        files.length > 1
+                          ? `Todas as ${files.length} imagens (${nameLabel} ${dimLabel}) foram baixadas e a legenda foi copiada! Abra o Instagram abaixo para subir.`
+                          : `Imagem ${nameLabel} (${dimLabel}) baixada e legenda copiada! Abra o Instagram abaixo para subir.`
+                      );
+                    } catch {
+                      setInstagramStatus('Não foi possível baixar todas as imagens agora. Tente novamente.');
+                    } finally {
+                      setPostingIgMode(null);
+                      setIgBuildProgress(null);
+                    }
+                  }}
+                  className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-bold text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-300 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  {postingIgMode === 'download_all' ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      {igBuildProgress
+                        ? `Baixando ${igBuildProgress.done}/${igBuildProgress.total}...`
+                        : 'Baixando imagens...'}
+                    </>
+                  ) : (
+                    <>
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      {galleryPhotos.length > 1
+                        ? `Baixar todas (${Math.min(10, galleryPhotos.length)} imagens)`
+                        : 'Baixar imagem pronta'}
+                    </>
+                  )}
+                </button>
                 <a
                   href={buildWhatsAppShareHref(buildVehicleShareMessage(vehicle, profile))}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap"
+                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap"
                 >
                   <Share2 className="w-3.5 h-3.5 shrink-0" />
                   Enviar no WhatsApp
@@ -593,14 +621,10 @@ export function VehicleDetailModal({
                   type="button"
                   onClick={async () => {
                     const shareUrl = buildVehicleShareUrl(vehicle.id);
-                    try {
-                      if (navigator.clipboard?.writeText) {
-                        await navigator.clipboard.writeText(shareUrl);
-                      }
+                    const ok = await copyTextSafely(shareUrl);
+                    if (ok) {
                       setLinkCopied(true);
                       setTimeout(() => setLinkCopied(false), 2200);
-                    } catch {
-                      // Ignore clipboard restriction
                     }
                   }}
                   className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
@@ -608,7 +632,7 @@ export function VehicleDetailModal({
                   {linkCopied ? (
                     <>
                       <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                      Link copiado
+                      Link copiado!
                     </>
                   ) : (
                     <>
@@ -738,7 +762,7 @@ export function VehicleDetailModal({
                       <button
                         type="button"
                         onClick={() => setDownPayment(recommendedDownPayment)}
-                        className="text-xs font-semibold text-blue-700 hover:text-blue-800 whitespace-nowrap cursor-pointer"
+                        className="px-2.5 py-1 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md whitespace-nowrap cursor-pointer"
                       >
                         Usar base 30%
                       </button>
@@ -992,7 +1016,7 @@ export function VehicleDetailModal({
                             <button
                               type="button"
                               onClick={() => setDownPayment(Math.min(parsedTradeInValue, maxDownPayment))}
-                              className="text-[11px] font-semibold text-blue-700 hover:text-blue-800 whitespace-nowrap cursor-pointer"
+                              className="px-2.5 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md whitespace-nowrap cursor-pointer"
                             >
                               Usar como entrada
                             </button>
@@ -1035,7 +1059,7 @@ export function VehicleDetailModal({
                 <div className="pt-1 space-y-2">
                   <button
                     type="submit"
-                    className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors cursor-pointer"
+                    className="w-full min-h-[46px] py-3 px-4 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors cursor-pointer"
                   >
                     Enviar dados para simulação
                   </button>
@@ -1043,7 +1067,7 @@ export function VehicleDetailModal({
                     href={buildWhatsAppHref(profile.whatsappNumber, whatsappMessage)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors"
+                    className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 py-3 px-4 text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors"
                   >
                     <MessageCircle className="w-4 h-4 text-emerald-700" />
                     Enviar ficha direto no WhatsApp
@@ -1128,7 +1152,7 @@ export function VehicleDetailModal({
 
           {hasMultiplePhotos && (
             <div
-              className="flex items-center justify-center gap-2 overflow-x-auto pb-1 max-w-4xl mx-auto w-full"
+              className="flex items-center justify-center gap-2 overflow-x-auto no-scrollbar pb-safe max-w-4xl mx-auto w-full"
               onClick={(e) => e.stopPropagation()}
             >
               {galleryPhotos.map((photo, idx) => (

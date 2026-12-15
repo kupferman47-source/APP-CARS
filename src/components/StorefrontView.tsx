@@ -7,6 +7,7 @@ import {
   buildVehicleShareUrl,
   buildWhatsAppShareHref,
   calculateListingPrice,
+  copyTextSafely,
   formatBRL,
   formatListingPrice,
   formatMileage,
@@ -39,25 +40,12 @@ export function StorefrontView({
 
   const handleCopyVehicleLink = async (vehicle: Vehicle) => {
     const shareUrl = buildVehicleShareUrl(vehicle.id);
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(shareUrl);
-      } else {
-        const input = document.createElement('textarea');
-        input.value = shareUrl;
-        input.style.position = 'fixed';
-        input.style.opacity = '0';
-        document.body.appendChild(input);
-        input.select();
-        document.execCommand('copy');
-        document.body.removeChild(input);
-      }
+    const ok = await copyTextSafely(shareUrl);
+    if (ok) {
       setCopiedVehicleId(vehicle.id);
       setTimeout(() => {
         setCopiedVehicleId((current) => (current === vehicle.id ? null : current));
       }, 2200);
-    } catch {
-      // Clipboard blocked in restricted context
     }
   };
 
@@ -96,17 +84,17 @@ export function StorefrontView({
   }, [publishedVehicles, searchQuery, bodyFilter, sortBy]);
 
   return (
-    <div className="space-y-10 lg:space-y-16 pb-12 lg:pb-20">
+    <div className="space-y-8 sm:space-y-12 lg:space-y-16 pb-10 lg:pb-20">
       {/* Section 1: Storefront Hero (2-column balanced split + full-width 4-column proof strip) */}
       <section className="bg-white border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-8 lg:pt-14 lg:pb-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-7 sm:pt-8 sm:pb-10 lg:pt-14 lg:pb-16">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-12 items-stretch">
             <div className="lg:col-span-5 flex flex-col justify-center space-y-4 sm:space-y-6">
               <p className="text-xs font-medium text-blue-700">
                 {profile.city} · {profile.tagline}
               </p>
 
-              <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-slate-950 leading-[1.1] [text-wrap:balance]">
+              <h1 className="font-display text-2xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-slate-950 leading-[1.1] [text-wrap:balance]">
                 Precisa comprar um veículo e não tem onde financiar?
               </h1>
 
@@ -132,7 +120,14 @@ export function StorefrontView({
                 </button>
                 <a
                   href="#estoque-vitrine"
-                  className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center px-4 py-2.5 text-sm font-semibold text-slate-700 hover:text-slate-950 transition-colors whitespace-nowrap"
+                  onClick={(e) => {
+                    const target = document.getElementById('estoque-vitrine');
+                    if (target) {
+                      e.preventDefault();
+                      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }
+                  }}
+                  className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center px-4 py-2.5 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 hover:text-slate-950 rounded-lg transition-colors whitespace-nowrap"
                 >
                   Ver veículos disponíveis ↓
                 </a>
@@ -140,7 +135,7 @@ export function StorefrontView({
             </div>
 
             <div className="lg:col-span-7">
-              <div className="w-full h-52 sm:h-80 lg:h-full lg:min-h-[400px] rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+              <div className="w-full h-52 sm:h-72 md:h-80 lg:h-full lg:min-h-[400px] rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
                 <VehicleImage
                   src={HERO_IMAGE_PATH}
                   alt="SUV seminovo selecionado em vitrine particular com financiamento"
@@ -151,7 +146,7 @@ export function StorefrontView({
           </div>
 
           {/* Full-width 4-column quantitative proof strip */}
-          <div className="mt-8 lg:mt-10 pt-6 lg:pt-8 border-t border-slate-200 grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+          <div className="mt-7 lg:mt-10 pt-6 lg:pt-8 border-t border-slate-200 grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6">
             <div>
               <p className="font-mono tabular-nums text-2xl font-bold text-slate-950">
                 {publishedVehicles.length} veículos
@@ -189,8 +184,8 @@ export function StorefrontView({
       </section>
 
       {/* Section 2: Featured Collection & Filters */}
-      <section id="estoque-vitrine" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+      <section id="estoque-vitrine" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6 sm:space-y-8">
+        <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4 sm:gap-5">
           <div>
             <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-950 tracking-tight">
               Estoque selecionado
@@ -201,8 +196,8 @@ export function StorefrontView({
           </div>
 
           {/* Filter & Search Toolbar */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-            <div className="relative">
+          <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
+            <div className="relative flex-1 md:flex-initial">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
@@ -210,17 +205,17 @@ export function StorefrontView({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Buscar modelo, marca ou ano..."
                 aria-label="Buscar veículo"
-                className="w-full sm:w-64 pl-9 pr-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700 focus:border-blue-700"
+                className="w-full md:w-64 pl-9 pr-3 py-2.5 sm:py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700 focus:border-blue-700"
               />
             </div>
 
-            <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto max-w-full">
+            <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto no-scrollbar max-w-full">
               {BODY_FILTERS.map((type) => (
                 <button
                   key={type}
                   type="button"
                   onClick={() => setBodyFilter(type)}
-                  className={`flex-1 sm:flex-initial px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`flex-1 sm:flex-initial px-3 py-2 sm:py-1.5 min-h-[40px] sm:min-h-[36px] text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     bodyFilter === type
                       ? 'bg-white text-slate-950 shadow-xs'
                       : 'text-slate-600 hover:text-slate-950'
@@ -237,7 +232,7 @@ export function StorefrontView({
                 aria-label="Ordenar veículos"
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as SortOption)}
-                className="w-full sm:w-auto pl-8 pr-7 py-2.5 sm:py-2 text-xs font-medium bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-700 cursor-pointer"
+                className="w-full md:w-auto pl-8 pr-7 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-700 cursor-pointer"
               >
                 <option value="recentes">Mais recentes</option>
                 <option value="menor-preco">Menor preço</option>
@@ -268,7 +263,7 @@ export function StorefrontView({
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 lg:gap-6">
             {filteredVehicles.map((vehicle) => {
               const listingPrice = calculateListingPrice(vehicle);
 
@@ -300,7 +295,7 @@ export function StorefrontView({
                   </div>
 
                   {/* Clean Card Body — Identical field order, zero pill badges */}
-                  <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
+                  <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between space-y-4">
                     <div className="space-y-1.5">
                       <p className="text-xs font-medium text-slate-500">
                         {vehicle.brand} · {vehicle.bodyType} · {vehicle.city}
@@ -313,7 +308,7 @@ export function StorefrontView({
                       </p>
                     </div>
 
-                    <div className="pt-4 border-t border-slate-100 flex items-end justify-between gap-3">
+                    <div className="pt-4 border-t border-slate-100 flex flex-wrap items-end justify-between gap-2.5">
                       <div>
                         <p className="font-mono tabular-nums text-xl font-bold text-slate-950">
                           {formatListingPrice(listingPrice)}
@@ -331,8 +326,8 @@ export function StorefrontView({
                           {formatNegotiationSummary(vehicle)}
                         </p>
                       </div>
-                      <span className="text-xs font-semibold text-blue-700 group-hover:text-blue-800 whitespace-nowrap shrink-0">
-                        {listingPrice > 0 ? 'Consultar crédito →' : 'Enviar proposta →'}
+                      <span className="inline-flex items-center px-3 py-2 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 group-hover:bg-blue-700 group-hover:text-white group-hover:border-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0">
+                        {listingPrice > 0 ? 'Ver e simular →' : 'Enviar proposta →'}
                       </span>
                     </div>
 
@@ -345,7 +340,7 @@ export function StorefrontView({
                         href={buildWhatsAppShareHref(buildVehicleShareMessage(vehicle, profile))}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap"
+                        className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap"
                       >
                         <Share2 className="w-3.5 h-3.5 shrink-0" />
                         Enviar para alguém
@@ -353,12 +348,12 @@ export function StorefrontView({
                       <button
                         type="button"
                         onClick={() => handleCopyVehicleLink(vehicle)}
-                        className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                        className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                       >
                         {copiedVehicleId === vehicle.id ? (
                           <>
                             <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                            Copiado
+                            Copiado!
                           </>
                         ) : (
                           <>
@@ -378,12 +373,12 @@ export function StorefrontView({
 
       {/* Section 3: Private Owner Consignment Bridge */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-slate-950 text-white rounded-xl p-8 sm:p-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        <div className="bg-slate-950 text-white rounded-xl p-6 sm:p-10 lg:p-12 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
           <div className="lg:col-span-8 space-y-3">
             <p className="text-xs font-medium text-slate-300 tracking-wide">
               Para proprietários particulares
             </p>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight [text-wrap:balance]">
+            <h2 className="font-display text-xl sm:text-3xl font-bold tracking-tight [text-wrap:balance]">
               Quer vender seu carro ou moto pelo preço justo sem perder venda por falta de financiamento?
             </h2>
             <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-2xl">
@@ -394,7 +389,7 @@ export function StorefrontView({
             <button
               type="button"
               onClick={() => onNavigate('vender')}
-              className="inline-flex items-center justify-center gap-2 px-6 py-3.5 text-sm font-semibold text-slate-950 bg-white hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-3.5 text-sm font-semibold text-slate-950 bg-white hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
             >
               Cadastrar meu veículo
               <ArrowRight className="w-4 h-4" />

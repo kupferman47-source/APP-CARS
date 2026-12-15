@@ -8,6 +8,7 @@ export const QUICK_VEHICLE_HIGHLIGHTS = [
   'Só transferir',
   'Completo',
   'Alarme e travas',
+  'Financiamos / Passamos cartão de crédito',
 ] as const;
 
 function normalizeHighlightKey(text: string): string {
@@ -15,7 +16,7 @@ function normalizeHighlightKey(text: string): string {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    .replace(/[-_]+/g, ' ')
+    .replace(/[-_/]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -31,6 +32,14 @@ CANONICAL_BY_KEY.set('documento pago', 'Documentos pagos');
 CANONICAL_BY_KEY.set('documentos em dias', 'Documentos em dia');
 CANONICAL_BY_KEY.set('documento em dia', 'Documentos em dia');
 CANONICAL_BY_KEY.set('alarme e trava', 'Alarme e travas');
+CANONICAL_BY_KEY.set(
+  'financiamos e passamos cartao de credito',
+  'Financiamos / Passamos cartão de crédito'
+);
+CANONICAL_BY_KEY.set(
+  'financiamos ou passamos cartao de credito',
+  'Financiamos / Passamos cartão de crédito'
+);
 
 export function splitHighlightsAndExtraText(highlights: string[]): {
   selectedOptions: string[];
