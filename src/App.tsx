@@ -29,6 +29,7 @@ import { SellerIntakeView } from './components/SellerIntakeView';
 import { FinancingView } from './components/FinancingView';
 import { BrokerPanelView } from './components/BrokerPanelView';
 import { downloadBrokerVCard } from './utils/formatters';
+import { loadCloudAppData, saveCloudAppData, subscribeToCloudChanges } from './utils/firebaseSync';
 
 const STORAGE_KEYS = {
   vehicles: 'paraiso_to_vehicles_v36',
@@ -174,6 +175,49 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [prospects]);
+
+  // Cloud Firestore Sync across devices (Phone, Tablet, Desktop)
+  const isSyncingFromCloudRef = useRef(false);
+
+  useEffect(() => {
+    loadCloudAppData().then((cloud) => {
+      if (cloud && cloud.vehicles && cloud.vehicles.length > 0) {
+        isSyncingFromCloudRef.current = true;
+        setVehicles(cloud.vehicles);
+        if (cloud.leads) setLeads(cloud.leads);
+        if (cloud.prospects) setProspects(cloud.prospects);
+        if (cloud.profile) setProfile(cloud.profile);
+        setTimeout(() => {
+          isSyncingFromCloudRef.current = false;
+        }, 500);
+      }
+    });
+
+    const unsubscribe = subscribeToCloudChanges((cloud) => {
+      if (cloud && cloud.vehicles && cloud.vehicles.length > 0 && !isSyncingFromCloudRef.current) {
+        isSyncingFromCloudRef.current = true;
+        setVehicles(cloud.vehicles);
+        if (cloud.leads) setLeads(cloud.leads);
+        if (cloud.prospects) setProspects(cloud.prospects);
+        if (cloud.profile) setProfile(cloud.profile);
+        setTimeout(() => {
+          isSyncingFromCloudRef.current = false;
+        }, 500);
+      }
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isSyncingFromCloudRef.current) return;
+    const timer = setTimeout(() => {
+      saveCloudAppData({ vehicles, leads, prospects, profile });
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [vehicles, leads, prospects, profile]);
 
   // Auto-open a specific vehicle when someone visits a shared ?veiculo=<id> link
   useEffect(() => {
