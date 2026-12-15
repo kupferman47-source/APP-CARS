@@ -182,18 +182,28 @@ export default function App() {
   useEffect(() => {
     loadCloudAppData().then((cloud) => {
       if (cloud && cloud.vehicles && cloud.vehicles.length > 0) {
-        if (vehicles.length > cloud.vehicles.length) {
-          // Local has more vehicles (e.g. 103 imported cars), push to cloud
-          saveCloudAppData({ vehicles, leads, prospects, profile });
-        } else {
-          isSyncingFromCloudRef.current = true;
-          setVehicles(cloud.vehicles);
-          if (cloud.leads) setLeads(cloud.leads);
-          if (cloud.prospects) setProspects(cloud.prospects);
-          if (cloud.profile) setProfile(cloud.profile);
-          setTimeout(() => {
-            isSyncingFromCloudRef.current = false;
-          }, 500);
+        setVehicles((prev) => {
+          const map = new Map<string, Vehicle>();
+          // Combine both local and cloud, keeping all unique vehicles
+          const primary = prev.length >= cloud.vehicles.length ? prev : cloud.vehicles;
+          const secondary = prev.length >= cloud.vehicles.length ? cloud.vehicles : prev;
+
+          for (const v of primary) map.set(v.id, v);
+          for (const v of secondary) {
+            if (!map.has(v.id)) {
+              map.set(v.id, v);
+            }
+          }
+          const merged = Array.from(map.values());
+          saveCloudAppData({ vehicles: merged, leads, prospects, profile });
+          return merged;
+        });
+
+        if (cloud.leads && cloud.leads.length > 0) {
+          setLeads((prev) => (prev.length >= cloud.leads.length ? prev : cloud.leads));
+        }
+        if (cloud.prospects && cloud.prospects.length > 0) {
+          setProspects((prev) => (prev.length >= cloud.prospects.length ? prev : cloud.prospects));
         }
       } else if (vehicles.length > 0) {
         saveCloudAppData({ vehicles, leads, prospects, profile });
@@ -203,10 +213,16 @@ export default function App() {
     const unsubscribe = subscribeToCloudChanges((cloud) => {
       if (cloud && cloud.vehicles && cloud.vehicles.length > 0 && !isSyncingFromCloudRef.current) {
         isSyncingFromCloudRef.current = true;
-        setVehicles(cloud.vehicles);
-        if (cloud.leads) setLeads(cloud.leads);
-        if (cloud.prospects) setProspects(cloud.prospects);
-        if (cloud.profile) setProfile(cloud.profile);
+        setVehicles((prev) => {
+          const map = new Map<string, Vehicle>();
+          for (const v of cloud.vehicles) map.set(v.id, v);
+          for (const v of prev) {
+            if (!map.has(v.id)) {
+              map.set(v.id, v);
+            }
+          }
+          return Array.from(map.values());
+        });
         setTimeout(() => {
           isSyncingFromCloudRef.current = false;
         }, 500);
