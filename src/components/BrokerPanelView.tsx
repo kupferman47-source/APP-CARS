@@ -12,6 +12,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileText,
   Images,
   Instagram,
   Link2,
@@ -87,6 +88,8 @@ import {
   saveVehiclesToCloudBatch,
   subscribeQuotaBlocked,
 } from '../utils/firebaseSync';
+import { buildVehicleCatalogPdf } from '../utils/catalogPdf';
+import { shareOrDownloadInstagramFiles, triggerBlobDownload } from '../utils/instagramPost';
 
 interface BrokerPanelViewProps {
   vehicles: Vehicle[];
@@ -306,6 +309,8 @@ export function BrokerPanelView({
   const stockRefreshInputRef = useRef<HTMLInputElement | null>(null);
   const [isImportingStock, setIsImportingStock] = useState(false);
   const [isExportingBackup, setIsExportingBackup] = useState(false);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [pdfProgress, setPdfProgress] = useState<{ done: number; total: number } | null>(null);
   const [importProgress, setImportProgress] = useState<StockImportProgress | null>(null);
   const [importNotice, setImportNotice] = useState<{
     tone: 'success' | 'info' | 'error';
@@ -888,6 +893,80 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
     setAdStudioChannel(channel);
     setActiveTab('anuncios');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleGenerateCatalogPdf = async () => {
+    const filteredPublished = filteredVehicles.filter((v) => v.status === 'published');
+    const allPublished = vehicles.filter((v) => v.status === 'published');
+    const targetList = filteredPublished.length > 0 ? filteredPublished : allPublished;
+
+    if (targetList.length === 0) {
+      setImportNotice({
+        tone: 'error',
+        message: 'Nenhum veículo publicado no estoque para gerar o catálogo em PDF.',
+      });
+      return;
+    }
+
+    const filterParts: string[] = [];
+    if (vehicleTypeFilter === 'cars') filterParts.push('Somente Carros');
+    if (vehicleTypeFilter === 'motos') filterParts.push('Somente Motos');
+    if (activeInventoryMaxPrice !== null) {
+      filterParts.push(`Até ${formatBRL(activeInventoryMaxPrice)}`);
+    }
+    if (inventorySearch.trim()) {
+      filterParts.push(`Busca: ${inventorySearch.trim()}`);
+    }
+
+    setIsGeneratingPdf(true);
+    setPdfProgress({ done: 0, total: targetList.length });
+    setImportNotice(null);
+
+    try {
+      const { file, pageCount, vehicleCount } = await buildVehicleCatalogPdf({
+        vehicles: targetList,
+        profile,
+        filterLabel: filterParts.join(' · ') || undefined,
+        onProgress: (done, total) => setPdfProgress({ done, total }),
+      });
+
+      const shareCaption = `Catálogo atualizado — ${profile.brandName} (${vehicleCount} veículos). Clique no botão do WhatsApp dentro do veículo desejado para atendimento: ${profile.whatsappNumber}`;
+      const shared = await shareOrDownloadInstagramFiles({
+        files: [file],
+        caption: shareCaption,
+        title: `Catálogo de Veículos — ${profile.brandName}`,
+      });
+
+      if (shared.mode === 'downloaded') {
+        // Trigger ensures clean browser download even if user closed share
+        setImportNotice({
+          tone: 'success',
+          message: `Catálogo em PDF baixado com ${vehicleCount} veículo(s) (${pageCount} páginas)! Envie nos grupos de WhatsApp ou Facebook.`,
+        });
+      } else if (shared.mode === 'shared') {
+        setImportNotice({
+          tone: 'success',
+          message: `Catálogo em PDF (${vehicleCount} veículos · ${pageCount} páginas) enviado para compartilhamento!`,
+        });
+      } else {
+        triggerBlobDownload(file, file.name);
+        setImportNotice({
+          tone: 'success',
+          message: `Catálogo em PDF baixado com ${vehicleCount} veículo(s) (${pageCount} páginas)!`,
+        });
+      }
+    } catch (err) {
+      setImportNotice({
+        tone: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível gerar o catálogo em PDF agora.',
+      });
+    } finally {
+      setIsGeneratingPdf(false);
+      setPdfProgress(null);
+    }
   };
 
   const runStockFileImport = async (file: File, replaceExistingPhotos: boolean) => {
@@ -2337,19 +2416,41 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                   Adicione um carro ou moto novo ou pesquise abaixo para editar fotos, nome, ano e FIPE.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (vehicleTypeFilter === 'motos') setNewBody('Moto');
-                  else if (vehicleTypeFilter === 'cars' && newBody === 'Moto') setNewBody('SUV');
-                  setQuickAddError(null);
-                  setAddCarOpen(true);
-                }}
-                className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl shadow-xs transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                Adicionar carro ou moto
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isGeneratingPdf}
+                  onClick={handleGenerateCatalogPdf}
+                  className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[42px] text-xs sm:text-sm font-bold text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  {isGeneratingPdf ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin text-emerald-700" />
+                      {pdfProgress
+                        ? `Gerando PDF (${pdfProgress.done}/${pdfProgress.total})...`
+                        : 'Gerando PDF...'}
+                    </>
+                  ) : (
+                    <>
+                      <FileText className="w-4 h-4 text-emerald-700" />
+                      Catálogo PDF (WhatsApp)
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (vehicleTypeFilter === 'motos') setNewBody('Moto');
+                    else if (vehicleTypeFilter === 'cars' && newBody === 'Moto') setNewBody('SUV');
+                    setQuickAddError(null);
+                    setAddCarOpen(true);
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  Adicionar carro ou moto
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">

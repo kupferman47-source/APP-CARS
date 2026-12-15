@@ -8,6 +8,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FileText,
   Images,
   Instagram,
   Link2,
@@ -49,6 +50,7 @@ import {
   type InstagramApiStatus,
   type InstagramFormat,
 } from '../utils/instagramPost';
+import { buildVehicleCatalogPdf } from '../utils/catalogPdf';
 
 interface BrokerAdStudioProps {
   vehicles: Vehicle[];
@@ -107,6 +109,12 @@ export function BrokerAdStudio({
   const userToggledLinkRef = useRef(false);
   const [isDownloadingMarketplace, setIsDownloadingMarketplace] = useState(false);
   const [marketplaceFeedback, setMarketplaceFeedback] = useState<{
+    tone: 'success' | 'info' | 'error';
+    message: string;
+  } | null>(null);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [pdfProgress, setPdfProgress] = useState<{ done: number; total: number } | null>(null);
+  const [pdfFeedback, setPdfFeedback] = useState<{
     tone: 'success' | 'info' | 'error';
     message: string;
   } | null>(null);
@@ -826,6 +834,61 @@ export function BrokerAdStudio({
       });
     } finally {
       setIsDownloadingMarketplace(false);
+    }
+  };
+
+  const handleShareCatalogPdf = async (mode: 'share' | 'download') => {
+    const published = vehicles.filter((v) => v.status === 'published');
+    const targetList = published.length > 0 ? published : vehicles.filter((v) => v.status !== 'sold');
+    if (targetList.length === 0) {
+      setPdfFeedback({
+        tone: 'error',
+        message: 'Nenhum veículo disponível no estoque para gerar o PDF.',
+      });
+      return;
+    }
+
+    setIsGeneratingPdf(true);
+    setPdfProgress({ done: 0, total: targetList.length });
+    setPdfFeedback(null);
+
+    try {
+      const { file, pageCount, vehicleCount } = await buildVehicleCatalogPdf({
+        vehicles: targetList,
+        profile,
+        onProgress: (done, total) => setPdfProgress({ done, total }),
+      });
+
+      if (mode === 'download') {
+        triggerBlobDownload(file, file.name);
+        setPdfFeedback({
+          tone: 'success',
+          message: `Catálogo em PDF baixado (${vehicleCount} veículos · ${pageCount} páginas) com fotos, descrições e botão WhatsApp clicável!`,
+        });
+        return;
+      }
+
+      const res = await shareOrDownloadInstagramFiles({
+        files: [file],
+        caption: `Confira nosso catálogo atualizado (${vehicleCount} veículos). Clique no botão verde de qualquer veículo para falar no WhatsApp: ${profile.whatsappNumber}`,
+        title: `Catálogo de Veículos — ${profile.brandName}`,
+      });
+
+      setPdfFeedback({
+        tone: 'success',
+        message:
+          res.mode === 'shared'
+            ? `Catálogo em PDF (${vehicleCount} veículos · ${pageCount} páginas) pronto para enviar no WhatsApp ou grupos!`
+            : `Catálogo em PDF baixado (${vehicleCount} veículos · ${pageCount} páginas)! Envie nos grupos de WhatsApp ou Facebook.`,
+      });
+    } catch {
+      setPdfFeedback({
+        tone: 'error',
+        message: 'Não foi possível gerar o catálogo em PDF agora. Tente novamente.',
+      });
+    } finally {
+      setIsGeneratingPdf(false);
+      setPdfProgress(null);
     }
   };
 
@@ -1745,6 +1808,70 @@ export function BrokerAdStudio({
                 )}
               </div>
             </div>
+          </div>
+        )}
+
+        {channel === 'whatsapp_grupo' && (
+          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-emerald-700" />
+                  <h3 className="font-display text-base font-bold text-slate-950">
+                    Catálogo do Estoque em PDF (WhatsApp / Grupos do Facebook)
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                  Gera 1 arquivo PDF leve com apenas fotos, descrições públicas e botão clicável de WhatsApp em cada veículo ({vehicles.filter((v) => v.status === 'published').length} veículos).
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={isGeneratingPdf}
+                onClick={() => handleShareCatalogPdf('share')}
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
+              >
+                {isGeneratingPdf ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                    {pdfProgress
+                      ? `Gerando PDF (${pdfProgress.done}/${pdfProgress.total})...`
+                      : 'Gerando PDF...'}
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-3.5 h-3.5 shrink-0" />
+                    Compartilhar Catálogo PDF
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={isGeneratingPdf}
+                onClick={() => handleShareCatalogPdf('download')}
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-300 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                Baixar Catálogo PDF
+              </button>
+            </div>
+
+            {pdfFeedback && (
+              <p
+                className={`p-3 rounded-lg text-xs leading-relaxed border ${
+                  pdfFeedback.tone === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : pdfFeedback.tone === 'error'
+                      ? 'bg-red-50 border-red-200 text-red-900'
+                      : 'bg-blue-50 border-blue-200 text-blue-900'
+                }`}
+              >
+                {pdfFeedback.message}
+              </p>
+            )}
           </div>
         )}
 
