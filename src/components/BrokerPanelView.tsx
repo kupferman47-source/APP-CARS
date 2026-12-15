@@ -80,6 +80,13 @@ import {
   splitHighlightsAndExtraText,
   VehicleHighlightsCheckboxes,
 } from './VehicleHighlightsCheckboxes';
+import {
+  FIRESTORE_PRICING_URL,
+  FIRESTORE_UPGRADE_URL,
+  isFirestoreQuotaBlocked,
+  saveVehiclesToCloudBatch,
+  subscribeQuotaBlocked,
+} from '../utils/firebaseSync';
 
 interface BrokerPanelViewProps {
   vehicles: Vehicle[];
@@ -105,6 +112,9 @@ interface BrokerPanelViewProps {
   onUpdateVehiclePhotos: (id: string, photos: VehiclePhoto[]) => void;
   onDeleteVehicle?: (id: string) => void;
   onPreviewVehicle?: (vehicle: Vehicle) => void;
+  onEnsureVehiclePhotos?: (vehicleId: string) => void | Promise<unknown>;
+  pendingCloudSyncCount?: number;
+  onClearPendingCloudSync?: () => void;
   onAddVehicleManually: (vehicle: Omit<Vehicle, 'id' | 'createdAt' | 'status'>) => void;
   onImportVehicles: (
     vehicles: Vehicle[],
@@ -155,6 +165,9 @@ export function BrokerPanelView({
   onUpdateVehiclePhotos,
   onDeleteVehicle,
   onPreviewVehicle,
+  onEnsureVehiclePhotos,
+  pendingCloudSyncCount = 0,
+  onClearPendingCloudSync,
   onAddVehicleManually,
   onImportVehicles,
   onUpdateLeadStage,
@@ -183,7 +196,20 @@ export function BrokerPanelView({
   const [inventoryFilter, setInventoryFilter] = useState<'all' | VehicleStatus>('all');
   const [vehicleTypeFilter, setVehicleTypeFilter] = useState<'all' | 'cars' | 'motos'>('all');
   const [inventorySearch, setInventorySearch] = useState('');
+  const [inventoryMaxPricePreset, setInventoryMaxPricePreset] = useState<string>('');
+  const [inventoryCustomMaxPrice, setInventoryCustomMaxPrice] = useState<string>('');
   const [leadFilter, setLeadFilter] = useState<'all' | LeadStage>('all');
+
+  const activeInventoryMaxPrice = useMemo(() => {
+    if (!inventoryMaxPricePreset) return null;
+    if (inventoryMaxPricePreset === 'custom') {
+      const digits = inventoryCustomMaxPrice.replace(/\D/g, '');
+      const parsed = digits ? Number(digits) : 0;
+      return parsed > 0 ? parsed : null;
+    }
+    const parsed = Number(inventoryMaxPricePreset);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }, [inventoryMaxPricePreset, inventoryCustomMaxPrice]);
 
   // Inline vehicle identity, FIPE auto-lookup, commission & private plate editing
   const [editingVehicleId, setEditingVehicleId] = useState<string | null>(null);
@@ -279,11 +305,21 @@ export function BrokerPanelView({
   const stockImportInputRef = useRef<HTMLInputElement | null>(null);
   const stockRefreshInputRef = useRef<HTMLInputElement | null>(null);
   const [isImportingStock, setIsImportingStock] = useState(false);
+  const [isExportingBackup, setIsExportingBackup] = useState(false);
   const [importProgress, setImportProgress] = useState<StockImportProgress | null>(null);
   const [importNotice, setImportNotice] = useState<{
     tone: 'success' | 'info' | 'error';
     message: string;
   } | null>(null);
+  const [isSyncingCloud, setIsSyncingCloud] = useState(false);
+  const [cloudSyncProgress, setCloudSyncProgress] = useState<{ done: number; total: number } | null>(null);
+  const [cloudSyncNotice, setCloudSyncNotice] = useState<string | null>(null);
+  const [cloudQuotaBlocked, setCloudQuotaBlocked] = useState<boolean>(() => isFirestoreQuotaBlocked());
+
+  useEffect(() => {
+    setCloudQuotaBlocked(isFirestoreQuotaBlocked());
+    return subscribeQuotaBlocked(setCloudQuotaBlocked);
+  }, []);
 
   // Batch plate stamping ("Daniel / 66 99680 9480") for imported or custom vehicles
   const [isBatchStampingPlates, setIsBatchStampingPlates] = useState(false);
@@ -366,13 +402,17 @@ export function BrokerPanelView({
       if (inventoryFilter !== 'all' && v.status !== inventoryFilter) return false;
       if (vehicleTypeFilter === 'cars' && v.bodyType === 'Moto') return false;
       if (vehicleTypeFilter === 'motos' && v.bodyType !== 'Moto') return false;
+      if (activeInventoryMaxPrice !== null) {
+        const listingPrice = calculateListingPrice(v);
+        if (listingPrice <= 0 || listingPrice > activeInventoryMaxPrice) return false;
+      }
       if (q) {
         const haystack = `${v.brand} ${v.model} ${v.version} ${v.year} ${v.city} ${v.licensePlate || ''} ${v.bodyType}`.toLowerCase();
         if (!haystack.includes(q)) return false;
       }
       return true;
     });
-  }, [vehicles, inventoryFilter, vehicleTypeFilter, inventorySearch]);
+  }, [vehicles, inventoryFilter, vehicleTypeFilter, activeInventoryMaxPrice, inventorySearch]);
 
   const filteredLeads = useMemo(() => {
     if (leadFilter === 'all') return leads;
@@ -402,20 +442,26 @@ export function BrokerPanelView({
 
   const customDataVehicles = useMemo(() => {
     return vehicles.filter((v) => {
-      if (v.photos && v.photos.length > 0) {
-        return v.photos.some((p) => p.dataUrl.startsWith('data:image/'));
+      if (Array.isArray(v.photos) && v.photos.length > 0) {
+        return v.photos.some(
+          (p) => typeof p?.dataUrl === 'string' && p.dataUrl.startsWith('data:image/')
+        );
       }
-      return v.imageUrl.startsWith('data:image/');
+      return typeof v.imageUrl === 'string' && v.imageUrl.startsWith('data:image/');
     });
   }, [vehicles]);
 
   const vehiclesNeedingPlateStamp = useMemo(() => {
     return customDataVehicles.filter((v) => {
-      if (v.photos && v.photos.length > 0) {
+      if (Array.isArray(v.photos) && v.photos.length > 0) {
         const cover = v.photos[0];
-        return cover.dataUrl.startsWith('data:image/') && !cover.originalDataUrl;
+        return (
+          typeof cover?.dataUrl === 'string' &&
+          cover.dataUrl.startsWith('data:image/') &&
+          !cover.originalDataUrl
+        );
       }
-      return v.imageUrl.startsWith('data:image/');
+      return typeof v.imageUrl === 'string' && v.imageUrl.startsWith('data:image/');
     });
   }, [customDataVehicles]);
 
@@ -837,6 +883,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
   };
 
   const openAdGeneratorFor = (vehicleId: string, channel: AdChannel = 'marketplace') => {
+    void onEnsureVehiclePhotos?.(vehicleId);
     setAdStudioVehicleId(vehicleId);
     setAdStudioChannel(channel);
     setActiveTab('anuncios');
@@ -849,10 +896,14 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
     setImportProgress({ phase: 'reading', currentVehicle: 0, totalVehicles: 0 });
 
     try {
-      const existingIds = new Set(vehicles.map((v) => v.id));
+      const existingFullIds = new Set(
+        vehicles
+          .filter((v) => Array.isArray(v.photos) && v.photos.length > 1)
+          .map((v) => v.id)
+      );
       const parsed = await parseCleanDealerStockFile({
         file,
-        existingIds,
+        existingIds: existingFullIds,
         profile,
         includeExistingForPhotoRefresh: replaceExistingPhotos,
         onProgress: (progress) => setImportProgress(progress),
@@ -874,7 +925,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
       }
 
       const saved = await onImportVehicles(parsed.vehicles, {
-        replacePhotosOnExisting: replaceExistingPhotos,
+        replacePhotosOnExisting: true,
       });
       setActiveTab('estoque');
 
@@ -890,11 +941,15 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
         details.push(`${parsed.missingPhotosCount} caminho(s) de foto não encontrado(s)`);
       }
 
+      const totalImportedPhotos = parsed.vehicles.reduce(
+        (sum, v) => sum + (Array.isArray(v.photos) && v.photos.length > 0 ? v.photos.length : v.imageUrl ? 1 : 0),
+        0
+      );
       const summary = replaceExistingPhotos
-        ? `${saved.updatedPhotosCount ?? 0} veículo(s) atualizado(s) com fotos em alta qualidade${
+        ? `${saved.updatedPhotosCount ?? 0} veículo(s) atualizado(s) com ${totalImportedPhotos} foto(s) em alta qualidade${
             saved.addedCount > 0 ? ` e ${saved.addedCount} novo(s) importado(s)` : ''
           }`
-        : `${saved.addedCount} veículo(s) importado(s) e salvo(s) no estoque (${parsed.formatDetected})`;
+        : `${saved.addedCount} veículo(s) (${totalImportedPhotos} fotos) importado(s) e salvo(s) no estoque (${parsed.formatDetected})`;
 
       setImportNotice({
         tone: 'success',
@@ -915,29 +970,112 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
   };
 
   const handleStockFileImport = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
+    const input = e.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
-    await runStockFileImport(file, false);
+    try {
+      await runStockFileImport(file, false);
+    } finally {
+      input.value = '';
+    }
   };
 
   const handleStockPhotoRefresh = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
+    const input = e.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
-    await runStockFileImport(file, true);
+    try {
+      await runStockFileImport(file, true);
+    } finally {
+      input.value = '';
+    }
   };
 
-  const handleExportStockJson = () => {
-    try {
-      const payload = {
-        format: 'clean-dealer-stock-v1',
-        exportedAt: new Date().toISOString(),
-        totalVehicles: vehicles.length,
-        vehicles,
+  const shrinkBackupImageForMobile = (dataUrl: string): Promise<string> => {
+    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/') || dataUrl.length <= 115_000) {
+      return Promise.resolve(dataUrl);
+    }
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const natW = img.naturalWidth || img.width || 920;
+        const natH = img.naturalHeight || img.height || 690;
+        const scale = Math.min(1, 920 / Math.max(natW, natH));
+        const w = Math.max(1, Math.round(natW * scale));
+        const h = Math.max(1, Math.round(natH * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', 0.72));
       };
-      const jsonStr = JSON.stringify(payload, null, 2);
-      const blob = new Blob([jsonStr], { type: 'application/json' });
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+  };
+
+  const handleExportStockJson = async () => {
+    if (isExportingBackup) return;
+    setIsExportingBackup(true);
+    setImportNotice(null);
+    try {
+      const header = `{"format":"clean-dealer-stock-v1","exportedAt":${JSON.stringify(
+        new Date().toISOString()
+      )},"totalVehicles":${vehicles.length},"vehicles":[`;
+      const parts: BlobPart[] = [header];
+      let totalExportedPhotos = 0;
+      let vehiclesWithGalleryCount = 0;
+
+      for (let i = 0; i < vehicles.length; i++) {
+        if (i > 0 && i % 5 === 0) {
+          await new Promise((r) => setTimeout(r, 0));
+        }
+        let v = vehicles[i];
+        if (
+          onEnsureVehiclePhotos &&
+          !v.cloudGalleryLoaded &&
+          (v.hasCloudGallery || (v.photos?.length ?? 0) <= 1)
+        ) {
+          const hydrated = await onEnsureVehiclePhotos(v.id);
+          if (hydrated && typeof hydrated === 'object' && 'id' in hydrated) {
+            v = hydrated as Vehicle;
+          }
+        }
+        const rawPhotos = Array.isArray(v.photos) ? v.photos : [];
+        const compactPhotos: VehiclePhoto[] = [];
+        for (const p of rawPhotos.slice(0, 8)) {
+          if (!p || typeof p.dataUrl !== 'string' || !p.dataUrl) continue;
+          const compactUrl = await shrinkBackupImageForMobile(p.dataUrl);
+          compactPhotos.push({
+            slotId: p.slotId,
+            label: p.label,
+            dataUrl: compactUrl,
+          });
+        }
+        const compactCover =
+          compactPhotos[0]?.dataUrl ||
+          (typeof v.imageUrl === 'string' ? await shrinkBackupImageForMobile(v.imageUrl) : '');
+        const finalPhotoCount = compactPhotos.length > 0 ? compactPhotos.length : compactCover ? 1 : 0;
+        totalExportedPhotos += finalPhotoCount;
+        if (finalPhotoCount > 1) {
+          vehiclesWithGalleryCount += 1;
+        }
+        const exportVehicle = {
+          ...v,
+          imageUrl: compactCover,
+          photos: compactPhotos.length > 0 ? compactPhotos : v.photos,
+        };
+        if (i > 0) parts.push(',');
+        parts.push(JSON.stringify(exportVehicle));
+      }
+
+      parts.push(']}');
+      const blob = new Blob(parts, { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -945,9 +1083,76 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+
+      if (vehicles.length > 0 && vehiclesWithGalleryCount === 0) {
+        setImportNotice({
+          tone: 'info',
+          message: `Backup gerado com ${vehicles.length} veículo(s), porém apenas ${totalExportedPhotos} foto(s) (1 por carro) estavam salvas neste navegador. Para exportar com todas as fotos, gere o backup no computador onde o .zip completo foi importado.`,
+        });
+      } else {
+        setImportNotice({
+          tone: 'success',
+          message: `Backup gerado com ${vehicles.length} veículo(s) e ${totalExportedPhotos} foto(s) (${vehiclesWithGalleryCount} carros com galeria completa)!`,
+        });
+      }
     } catch {
-      // Ignore export error
+      setImportNotice({
+        tone: 'error',
+        message: 'Não foi possível gerar o arquivo de backup neste momento.',
+      });
+    } finally {
+      setIsExportingBackup(false);
+    }
+  };
+
+  const handleSyncToFirebase = async () => {
+    if (isSyncingCloud) return;
+    setIsSyncingCloud(true);
+    setCloudSyncProgress({ done: 0, total: vehicles.length });
+    setCloudSyncNotice(null);
+    try {
+      const result = await saveVehiclesToCloudBatch(
+        vehicles,
+        (done, total) => setCloudSyncProgress({ done, total }),
+        { manualTrigger: true }
+      );
+      if (result.quotaExceeded) {
+        setCloudQuotaBlocked(true);
+        setCloudSyncNotice(
+          result.savedCount > 0 || result.skippedCount > 0
+            ? `Cota diária gratuita de gravações do Firebase atingida após ${result.savedCount + result.skippedCount} veículo(s) já na nuvem (${result.failedCount} aguardando reinício da cota).`
+            : 'Cota diária gratuita de gravações do Firebase atingida no momento. Ela reinicia automaticamente à meia-noite (horário do Pacífico).'
+        );
+      } else if (result.failedCount === 0) {
+        setCloudQuotaBlocked(false);
+        onClearPendingCloudSync?.();
+        const totalOnCloud = result.savedCount + result.skippedCount;
+        setCloudSyncNotice(
+          result.savedCount > 0
+            ? `✓ Sucesso! ${result.savedCount} novo(s) veículo(s) enviado(s) (${totalOnCloud} no total na nuvem).`
+            : `✓ Todos os ${totalOnCloud} veículos e suas fotos já estão sincronizados no Firebase.`
+        );
+        setTimeout(() => setCloudSyncNotice(null), 8000);
+      } else if (result.savedCount > 0) {
+        setCloudSyncNotice(
+          `⚠ ${result.savedCount} enviados e ${result.skippedCount} já estavam salvos; ${result.failedCount} falharam${result.lastError ? ` (${result.lastError})` : ''}.`
+        );
+      } else {
+        setCloudSyncNotice(
+          `Não foi possível sincronizar os veículos com o Firebase${result.lastError ? `: ${result.lastError}` : '.'}`
+        );
+      }
+    } catch (err) {
+      setCloudQuotaBlocked(isFirestoreQuotaBlocked());
+      setCloudSyncNotice(
+        err instanceof Error
+          ? `Erro na sincronização com o Firebase: ${err.message}`
+          : 'Não foi possível sincronizar com o Firebase agora.'
+      );
+    } finally {
+      setIsSyncingCloud(false);
+      setCloudSyncProgress(null);
     }
   };
 
@@ -980,8 +1185,8 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
         const dataIndices: number[] = [];
         basePhotos.forEach((p, idx) => {
-          const src = p.originalDataUrl || p.dataUrl;
-          if (src.startsWith('data:image/')) {
+          const src = p?.originalDataUrl || p?.dataUrl;
+          if (typeof src === 'string' && src.startsWith('data:image/')) {
             dataIndices.push(idx);
           }
         });
@@ -1852,19 +2057,18 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
             <Instagram className="w-4 h-4 shrink-0" />
             Postar no Instagram
           </button>
-          <input
-            ref={stockImportInputRef}
-            type="file"
-            accept=".zip,.json,application/zip,application/x-zip-compressed,application/json"
-            onChange={handleStockFileImport}
-            className="hidden"
-          />
-          <button
-            type="button"
-            disabled={isImportingStock}
-            onClick={() => stockImportInputRef.current?.click()}
-            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer shadow-xs"
+          <label
+            className={`min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap shadow-xs ${
+              isImportingStock ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
+            }`}
           >
+            <input
+              ref={stockImportInputRef}
+              type="file"
+              disabled={isImportingStock}
+              onChange={handleStockFileImport}
+              className="sr-only"
+            />
             {isImportingStock ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin shrink-0" />
@@ -1878,15 +2082,46 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 Importar (.zip/.json)
               </>
             )}
+          </label>
+          <button
+            type="button"
+            disabled={isExportingBackup}
+            onClick={handleExportStockJson}
+            title="Baixar arquivo JSON leve com todos os veículos para abrir direto no celular"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-60 border border-slate-300 rounded-lg transition-colors whitespace-nowrap cursor-pointer shadow-xs"
+          >
+            {isExportingBackup ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin shrink-0 text-slate-500" />
+                Preparando backup...
+              </>
+            ) : (
+              <>
+                <Download className="w-4 h-4 shrink-0 text-slate-500" />
+                Exportar backup ({vehicles.length})
+              </>
+            )}
           </button>
           <button
             type="button"
-            onClick={handleExportStockJson}
-            title="Baixar arquivo JSON com todos os veículos para transferir entre dispositivos"
-            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors whitespace-nowrap cursor-pointer shadow-xs"
+            onClick={handleSyncToFirebase}
+            disabled={isSyncingCloud}
+            title="Enviar todo o estoque deste navegador para o Firebase na nuvem"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer shadow-xs"
           >
-            <Download className="w-4 h-4 shrink-0 text-slate-500" />
-            Exportar backup ({vehicles.length})
+            {isSyncingCloud ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                {cloudSyncProgress && cloudSyncProgress.total > 0
+                  ? `Sincronizando ${cloudSyncProgress.done}/${cloudSyncProgress.total}...`
+                  : 'Sincronizando...'}
+              </>
+            ) : (
+              <>
+                <RotateCcw className="w-4 h-4 shrink-0" />
+                Sincronizar Nuvem ({vehicles.length})
+              </>
+            )}
           </button>
           <button
             type="button"
@@ -1903,6 +2138,77 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           </button>
         </div>
       </div>
+
+      {cloudQuotaBlocked && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs leading-relaxed bg-amber-50 border-amber-300 text-amber-950">
+          <div className="space-y-1">
+            <p className="font-bold">
+              Cota diária gratuita do Firebase (40.000 gravações/dia) atingida temporariamente
+            </p>
+            <p className="text-amber-900">
+              O limite gratuito reinicia automaticamente à meia-noite (horário do Pacífico, ~05h em Brasília). Otimizamos as imagens (~85% mais leves) para os próximos envios caberem dentro da cota diária. Se preferir liberar agora, faça upgrade do banco no Console do Firebase.
+            </p>
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <a
+                href={FIRESTORE_UPGRADE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-bold text-amber-950 underline hover:text-amber-800"
+              >
+                Abrir banco no Firebase / Upgrade
+                <ExternalLink className="w-3 h-3" />
+              </a>
+              <a
+                href={FIRESTORE_PRICING_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-amber-900 underline hover:text-amber-950"
+              >
+                Ver limites do plano gratuito (Spark)
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCloudQuotaBlocked(false)}
+            aria-label="Fechar aviso de cota"
+            className="self-start sm:self-center text-amber-800 hover:text-amber-950 p-1 cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {!cloudQuotaBlocked && pendingCloudSyncCount > 0 && !cloudSyncNotice && (
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs leading-relaxed bg-blue-50 border-blue-200 text-blue-950">
+          <p className="font-medium">
+            Há <strong>{pendingCloudSyncCount} veículo(s)</strong> salvos neste aparelho que ainda não foram enviados para o Firebase.
+          </p>
+          <button
+            type="button"
+            onClick={handleSyncToFirebase}
+            disabled={isSyncingCloud}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Enviar faltantes agora
+          </button>
+        </div>
+      )}
+
+      {cloudSyncNotice && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs leading-relaxed bg-blue-50 border-blue-200 text-blue-900">
+          <p className="font-semibold">{cloudSyncNotice}</p>
+          <button
+            type="button"
+            onClick={() => setCloudSyncNotice(null)}
+            className="text-blue-700 hover:text-blue-950 p-1 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {importNotice && (
         <div
@@ -2047,16 +2353,59 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
             </div>
 
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="relative flex-1 max-w-xl">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="search"
-                  value={inventorySearch}
-                  onChange={(e) => setInventorySearch(e.target.value)}
-                  placeholder="Buscar no estoque por modelo, marca, ano ou placa..."
-                  aria-label="Buscar veículo no estoque"
-                  className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-700"
-                />
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1">
+                <div className="relative flex-1 max-w-xl">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={inventorySearch}
+                    onChange={(e) => setInventorySearch(e.target.value)}
+                    placeholder="Buscar no estoque por modelo, marca, ano ou placa..."
+                    aria-label="Buscar veículo no estoque"
+                    className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-700"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <select
+                    aria-label="Filtrar estoque por valor máximo"
+                    value={inventoryMaxPricePreset}
+                    onChange={(e) => setInventoryMaxPricePreset(e.target.value)}
+                    className={`px-3 py-2.5 text-xs font-semibold border rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-700 cursor-pointer ${
+                      activeInventoryMaxPrice !== null
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                        : 'bg-slate-50 border-slate-300 text-slate-700'
+                    }`}
+                  >
+                    <option value="">Qualquer valor</option>
+                    <option value="20000">Até R$ 20 mil</option>
+                    <option value="25000">Até R$ 25 mil</option>
+                    <option value="35000">Até R$ 35 mil</option>
+                    <option value="45000">Até R$ 45 mil</option>
+                    <option value="60000">Até R$ 60 mil</option>
+                    <option value="80000">Até R$ 80 mil</option>
+                    <option value="100000">Até R$ 100 mil</option>
+                    <option value="150000">Até R$ 150 mil</option>
+                    <option value="custom">Outro valor...</option>
+                  </select>
+
+                  {inventoryMaxPricePreset === 'custom' && (
+                    <div className="relative flex items-center w-32">
+                      <span className="text-xs font-semibold text-slate-500 absolute left-2.5 pointer-events-none">
+                        R$
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={inventoryCustomMaxPrice}
+                        onChange={(e) => setInventoryCustomMaxPrice(e.target.value)}
+                        placeholder="Ex: 35000"
+                        aria-label="Valor máximo no estoque"
+                        className="w-full pl-8 pr-2.5 py-2.5 text-xs font-semibold bg-white border border-emerald-400 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-700"
+                      />
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -2171,22 +2520,21 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                           Reaplicar todas ({customDataVehicles.length})
                         </button>
                       )}
-                    <input
-                      ref={stockRefreshInputRef}
-                      type="file"
-                      accept=".zip,.json,application/zip,application/x-zip-compressed,application/json"
-                      onChange={handleStockPhotoRefresh}
-                      className="hidden"
-                    />
-                    <button
-                      type="button"
-                      disabled={isImportingStock}
-                      onClick={() => stockRefreshInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                    <label
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap ${
+                        isImportingStock ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
+                      }`}
                     >
+                      <input
+                        ref={stockRefreshInputRef}
+                        type="file"
+                        disabled={isImportingStock}
+                        onChange={handleStockPhotoRefresh}
+                        className="sr-only"
+                      />
                       <Images className="w-3.5 h-3.5" />
                       Atualizar fotos em HD (.zip)
-                    </button>
+                    </label>
                   </>
                 )}
               </div>
@@ -2233,6 +2581,8 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                   setInventorySearch('');
                   setVehicleTypeFilter('all');
                   setInventoryFilter('all');
+                  setInventoryMaxPricePreset('');
+                  setInventoryCustomMaxPrice('');
                 }}
                 className="text-xs font-semibold text-blue-700 hover:text-blue-800 cursor-pointer"
               >
@@ -2794,6 +3144,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                             setPhotoPrivacyView('public');
                             setModalStampStatus(null);
                             setViewingPhotosVehicleId(v.id);
+                            void onEnsureVehiclePhotos?.(v.id);
                           }}
                           className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors cursor-pointer"
                         >
@@ -2948,6 +3299,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           initialVehicleId={adStudioVehicleId}
           initialChannel={adStudioChannel}
           brokerSessionToken={brokerSessionToken}
+          onEnsureVehiclePhotos={onEnsureVehiclePhotos}
           onBackToInventory={() => setActiveTab('estoque')}
         />
       )}

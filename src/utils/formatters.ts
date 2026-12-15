@@ -242,6 +242,42 @@ export interface AdGeneratorOptions {
   includeFinancingHook: boolean;
   includeCardDownPayment: boolean;
   includeZeroDownOption: boolean;
+  completeness?: 'auto' | 'completo' | 'basico';
+  includeVehicleLink?: boolean;
+}
+
+export function inferVehicleCompleteness(
+  vehicle: Vehicle,
+  override: 'auto' | 'completo' | 'basico' = 'auto'
+): 'completo' | 'basico' {
+  if (override === 'completo' || override === 'basico') return override;
+
+  const combined = `${vehicle.version || ''} ${vehicle.highlights.join(' ')}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  if (/\bbasic[oa]\b|\bpelad[oa]\b/.test(combined)) return 'basico';
+  if (/\bcomplet[oa]\b/.test(combined)) return 'completo';
+
+  if (vehicle.bodyType === 'Moto') {
+    const hasElectricOrInjection =
+      /\b(partida eletrica|injecao|abs|cbs|freio a disco|painel digital|completa)\b/.test(combined);
+    return hasElectricOrInjection ? 'completo' : 'basico';
+  }
+
+  if (vehicle.transmission === 'Automático' || vehicle.transmission === 'CVT') {
+    return 'completo';
+  }
+
+  let comfortSignals = 0;
+  if (/\bar[- ]?condicionado|\bar quente|\bar digital\b/.test(combined)) comfortSignals += 1;
+  if (/\bdirecao\b|\bhidraulica\b|\beletrica\b/.test(combined)) comfortSignals += 1;
+  if (/\bvidro|\btrava|\balarme|\bmultimidia|\bmylink|\bkit eletrico\b/.test(combined)) {
+    comfortSignals += 1;
+  }
+
+  return comfortSignals >= 2 ? 'completo' : 'basico';
 }
 
 export function generateVehicleAdCopy(
@@ -251,9 +287,11 @@ export function generateVehicleAdCopy(
 ): { title: string; body: string } {
   const listingPrice = calculateListingPrice(vehicle);
   const priceText =
-    listingPrice > 0 ? formatBRL(listingPrice) : 'Sob consulta (analisamos propostas à vista)';
+    listingPrice > 0 ? formatBRL(listingPrice) : 'Sob consulta';
 
-  const fullTitle = `${vehicle.brand} ${vehicle.model} ${vehicle.version} ${vehicle.year} ${vehicle.transmission}`;
+  const fullTitle = `${vehicle.brand} ${vehicle.model} ${vehicle.version} ${vehicle.year} ${vehicle.transmission}`
+    .replace(/\s+/g, ' ')
+    .trim();
   const highlightsList = vehicle.highlights.map((item) => `- ${item}`).join('\n');
   const inspectionLine = vehicle.hasInspection ? 'Laudo cautelar aprovado' : '';
   const negotiationSummary = formatNegotiationSummary(vehicle);
@@ -261,45 +299,73 @@ export function generateVehicleAdCopy(
     ? `${negotiationSummary} (em trocas, avaliamos valor diferenciado ou volta adequada)`
     : `${negotiationSummary} ou financiamento bancário`;
 
-  const financingExtras: string[] = [];
-  if (options.includeZeroDownOption) {
-    financingExtras.push('Possibilidade de financiamento sem entrada (conforme análise de CPF)');
-  }
-  if (options.includeCardDownPayment) {
-    financingExtras.push('Entrada facilitada no cartão de crédito em até 18x');
-  }
-
-  const financingBlock = options.includeFinancingHook
-    ? `Facilidade no financiamento (${profile.partnerBanks}):
-- Financiamento bancário em até 60x com simulação feita diretamente no seu CPF${financingExtras.length > 0 ? `\n- ${financingExtras.join('\n- ')}` : ''}
-- Envie nome completo, CPF, data de nascimento e telefone no WhatsApp para simularmos na hora.`
-    : `Aceitamos pagamento à vista ou financiamento bancário sob consulta.`;
+  const shareUrl = options.includeVehicleLink ? buildVehicleShareUrl(vehicle.id) : '';
 
   if (options.channel === 'marketplace') {
+    const isMoto = vehicle.bodyType === 'Moto';
+    const completeness = inferVehicleCompleteness(vehicle, options.completeness);
+    const completenessLabel =
+      completeness === 'completo'
+        ? isMoto
+          ? 'Completa'
+          : 'Completo'
+        : isMoto
+          ? 'Básica'
+          : 'Básico';
+
+    const cleanBullets: string[] = [];
+    for (const item of vehicle.highlights) {
+      const trimmed = item.trim();
+      if (!trimmed) continue;
+      if (cleanBullets.length < 3) cleanBullets.push(trimmed);
+    }
+
+    const fallbackFacts = [
+      `${formatMileage(vehicle.mileage)} · ${vehicle.transmission} · ${vehicle.fuel}`,
+      vehicle.acceptsTradeIn ? 'Aceita troca sob avaliação' : 'Somente venda',
+      vehicle.hasInspection ? 'Laudo cautelar aprovado' : '',
+    ].filter(Boolean);
+
+    for (const fact of fallbackFacts) {
+      if (cleanBullets.length >= 3) break;
+      if (!cleanBullets.some((existing) => existing.toLowerCase() === fact.toLowerCase())) {
+        cleanBullets.push(fact);
+      }
+    }
+
+    const financingShortParts: string[] = [];
+    if (options.includeFinancingHook) {
+      financingShortParts.push(
+        `Financiamos em até 60x (BV, Omni, Santander, Bradesco, Itaú, Pan)`
+      );
+      if (options.includeCardDownPayment) {
+        financingShortParts.push('cartão em até 12x');
+      }
+      if (options.includeZeroDownOption) {
+        financingShortParts.push('consulte opção sem entrada no CPF');
+      }
+    }
+
+    const lines: string[] = [
+      `${[vehicle.brand, vehicle.model, vehicle.version, vehicle.year].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()} — ${completenessLabel}`,
+      `Valor: ${priceText}`,
+      '',
+      ...cleanBullets.slice(0, 3).map((item) => `- ${item}`),
+    ];
+
+    if (financingShortParts.length > 0) {
+      lines.push('', financingShortParts.join(' · '));
+    }
+
+    lines.push(`WhatsApp: ${profile.whatsappNumber}`);
+
+    if (shareUrl) {
+      lines.push(`Mais fotos e simulação: ${shareUrl}`);
+    }
+
     return {
       title: fullTitle,
-      body: `${fullTitle}
-
-Valor à vista / financiado: ${priceText}
-(Para eventuais trocas, consulte valor de negociação ou diferença de volta adequada)
-
-Dados principais:
-- Ano: ${vehicle.year}
-- Quilometragem: ${formatMileage(vehicle.mileage)}
-- Câmbio: ${vehicle.transmission}
-- Combustível: ${vehicle.fuel}
-- Cor: ${vehicle.color}
-- Cidade: ${vehicle.city}
-
-Diferenciais do veículo:
-${highlightsList}${inspectionLine ? `\n- ${inspectionLine}` : ''}
-- ${tradeLine}
-
-${financingBlock}
-
-Veículo particular selecionado e intermediado pela ${profile.brandName}.
-Chame no WhatsApp para vídeo completo, agendar visita ou fazer sua simulação real:
-WhatsApp: ${profile.whatsappNumber}`,
+      body: lines.join('\n'),
     };
   }
 
@@ -316,21 +382,43 @@ WhatsApp: ${profile.whatsappNumber}`,
       toHashtagSlug(`${vehicle.brand} ${vehicle.model}`) ||
       'veiculo';
 
+    const titleLine = [vehicle.brand, vehicle.model, vehicle.version]
+      .filter((part) => typeof part === 'string' && part.trim().length > 0)
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const detailLines: string[] = [];
+    if (highlightsList) detailLines.push(highlightsList);
+    if (inspectionLine) detailLines.push(`- ${inspectionLine}`);
+    if (tradeLine) detailLines.push(`- ${tradeLine}`);
+
+    const paymentNotes: string[] = [];
+    if (options.includeZeroDownOption) {
+      paymentNotes.push('Possibilidade sem entrada (conforme análise de CPF).');
+    }
+    if (options.includeCardDownPayment) {
+      paymentNotes.push('Entrada facilitada no cartão de crédito em até 12x.');
+    }
+
+    const financingSection = options.includeFinancingHook
+      ? `Financiamos em até 6 bancos diferentes:
+BV, Omni, Santander, Bradesco, Itaú, Pan${paymentNotes.length > 0 ? `\n${paymentNotes.join(' ')}` : ''}`
+      : `Condições especiais à vista ou financiamento bancário.${paymentNotes.length > 0 ? `\n${paymentNotes.join(' ')}` : ''}`;
+
     return {
       title: `Legenda Instagram (Feed / Reels) — ${vehicle.brand} ${vehicle.model}`,
-      body: `Procurando um ${vehicle.brand} ${vehicle.model} ${vehicle.year} de particular com financiamento facilitado?
+      body: `${titleLine} — ${vehicle.year}
+Valor: ${priceText}
 
-${vehicle.brand} ${vehicle.model} ${vehicle.version} — ${vehicle.year}
-${formatMileage(vehicle.mileage)} | ${vehicle.transmission} | ${vehicle.fuel}
+${formatMileage(vehicle.mileage)} | ${vehicle.transmission} | ${vehicle.fuel}${vehicle.color ? ` | ${vehicle.color}` : ''}
 
-Destaques deste veículo:
-${highlightsList}${inspectionLine ? `\n- ${inspectionLine}` : ''}
-- ${tradeLine}
+Destaques e detalhes do veículo:
+${detailLines.join('\n')}
 
-Valor à vista / financiado: ${priceText}
-${options.includeFinancingHook ? `Simulamos seu financiamento em até 60x pelos bancos ${profile.partnerBanks} direto no seu CPF.${options.includeCardDownPayment ? ' Parcelamos a entrada no cartão.' : ''}` : 'Consulte condições à vista ou financiadas.'}
+${financingSection}
 
-Comente "QUERO" para receber o link para simulação ou chame no WhatsApp (${profile.whatsappNumber}).
+Comente "QUERO" para receber o link para simulação ou chame no WhatsApp ${profile.whatsappNumber}.
 
 #${carNameSlug} #paraisodotocantins #palmastocantins #marianopolistocantins #araguainatocantins`,
     };
@@ -346,11 +434,11 @@ Valor à vista/financiado: *${priceText}*
 Negociação: ${negotiationSummary}${vehicle.acceptsTradeIn ? ' (em trocas, avaliamos valor ou volta adequada)' : ''}
 
 Destaques: ${vehicle.highlights.slice(0, 3).join(', ')}.${inspectionLine ? ` ${inspectionLine}.` : ''}
-${options.includeFinancingHook ? `Financiamento em até 60x (${profile.partnerBanks})${options.includeCardDownPayment ? ' · Entrada no cartão' : ''}.` : ''}
+${options.includeFinancingHook ? `Financiamento em até 60x (${profile.partnerBanks})${options.includeCardDownPayment ? ' · Entrada no cartão em até 12x' : ''}.` : ''}
 
 Interessados, chamar no privado para vídeo e simulação:
 ${profile.brandName}
-WhatsApp: ${profile.whatsappNumber}`,
+WhatsApp: ${profile.whatsappNumber}${shareUrl ? `\nVer fotos e simular: ${shareUrl}` : ''}`,
     };
   }
 

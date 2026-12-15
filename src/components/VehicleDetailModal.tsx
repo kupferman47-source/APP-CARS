@@ -20,8 +20,12 @@ import {
 } from '../utils/formatters';
 import {
   buildInstagramPostFiles,
+  buildStatusLateralImageFile,
+  getPublicVehiclePhotos,
+  pickLateralVehiclePhoto,
+  saveInstagramFilesToVehicleFolder,
   shareOrDownloadInstagramFiles,
-  triggerFilesDownload,
+  tryPickDesktopDirectory,
   type InstagramFormat,
 } from '../utils/instagramPost';
 import { VehicleImage } from './VehicleImage';
@@ -31,6 +35,7 @@ interface VehicleDetailModalProps {
   profile: BrokerProfile;
   onClose: () => void;
   onCreateLead: (lead: Omit<BuyerLead, 'id' | 'createdAt' | 'stage'>) => void;
+  onEnsureVehiclePhotos?: (vehicleId: string) => void | Promise<unknown>;
 }
 
 const TERM_OPTIONS = [24, 36, 48, 60];
@@ -46,6 +51,7 @@ export function VehicleDetailModal({
   profile,
   onClose,
   onCreateLead,
+  onEnsureVehiclePhotos,
 }: VehicleDetailModalProps) {
   const listingPrice = vehicle ? calculateListingPrice(vehicle) : 0;
 
@@ -69,7 +75,7 @@ export function VehicleDetailModal({
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [igFormat, setIgFormat] = useState<InstagramFormat>('carousel_1080');
-  const [postingIgMode, setPostingIgMode] = useState<'single' | 'download_all' | null>(null);
+  const [postingIgMode, setPostingIgMode] = useState<'single' | 'download_all' | 'status_card' | null>(null);
   const [igBuildProgress, setIgBuildProgress] = useState<{ done: number; total: number } | null>(null);
   const [cachedIgFiles, setCachedIgFiles] = useState<{
     coverUrl: string;
@@ -87,6 +93,16 @@ export function VehicleDetailModal({
   const safePhotoIndex =
     galleryPhotos.length > 0 ? Math.min(activePhotoIndex, galleryPhotos.length - 1) : 0;
   const hasMultiplePhotos = galleryPhotos.length > 1;
+
+  useEffect(() => {
+    if (!vehicle || !onEnsureVehiclePhotos) return;
+    if (
+      !vehicle.cloudGalleryLoaded &&
+      (vehicle.hasCloudGallery || (vehicle.photos?.length ?? 0) <= 1)
+    ) {
+      void onEnsureVehiclePhotos(vehicle.id);
+    }
+  }, [vehicle?.id, vehicle?.hasCloudGallery, vehicle?.cloudGalleryLoaded, vehicle?.photos?.length, onEnsureVehiclePhotos]);
 
   useEffect(() => {
     if (vehicle) {
@@ -114,7 +130,7 @@ export function VehicleDetailModal({
       setCachedIgFiles(null);
       setInstagramStatus(null);
     }
-  }, [vehicle]);
+  }, [vehicle?.id]);
 
   useEffect(() => {
     if (!vehicle) return;
@@ -467,30 +483,54 @@ export function VehicleDetailModal({
                     const dimLabel = igFormat === 'stories_1920' ? '1080×1920' : '1080×1080';
                     const nameLabel = igFormat === 'stories_1920' ? 'Stories' : 'Carrossel';
                     try {
-                      const coverUrl = currentPhoto?.dataUrl || vehicle.imageUrl;
+                      let effectiveVehicle = vehicle;
+                      if (
+                        onEnsureVehiclePhotos &&
+                        !effectiveVehicle.cloudGalleryLoaded &&
+                        (effectiveVehicle.hasCloudGallery || (effectiveVehicle.photos?.length ?? 0) <= 1)
+                      ) {
+                        const hydrated = await onEnsureVehiclePhotos(effectiveVehicle.id);
+                        if (hydrated && typeof hydrated === 'object' && 'id' in hydrated) {
+                          effectiveVehicle = hydrated as Vehicle;
+                        }
+                      }
+                      const effectivePhotos = getPublicVehiclePhotos(effectiveVehicle);
+                      const effectiveTargetMode: 'single' | 'carousel' =
+                        effectivePhotos.length > 1 ? 'carousel' : 'single';
+                      const selectedUrl = currentPhoto?.dataUrl || effectiveVehicle.imageUrl;
+                      const coverUrl = effectivePhotos.some((p) => p.url === selectedUrl)
+                        ? selectedUrl
+                        : effectivePhotos[0]?.url || effectiveVehicle.imageUrl;
                       let files: File[];
 
                       if (
                         cachedIgFiles &&
                         cachedIgFiles.coverUrl === coverUrl &&
                         cachedIgFiles.format === igFormat &&
-                        cachedIgFiles.mode === 'single' &&
-                        cachedIgFiles.files.length === 1
+                        cachedIgFiles.mode === effectiveTargetMode &&
+                        cachedIgFiles.files.length >= Math.min(10, Math.max(1, effectivePhotos.length))
                       ) {
                         files = cachedIgFiles.files;
                       } else {
                         const built = await buildInstagramPostFiles({
-                          vehicle,
+                          vehicle: effectiveVehicle,
                           profile,
                           coverPhotoUrl: coverUrl,
-                          mode: 'single',
+                          mode: effectiveTargetMode,
                           format: igFormat,
+                          maxCarouselSlides: 10,
+                          onProgress: (done, total) => setIgBuildProgress({ done, total }),
                         });
                         files = built.files;
-                        setCachedIgFiles({ coverUrl, format: igFormat, mode: 'single', files });
+                        setCachedIgFiles({
+                          coverUrl,
+                          format: igFormat,
+                          mode: effectiveTargetMode,
+                          files,
+                        });
                       }
 
-                      const igCopy = generateVehicleAdCopy(vehicle, profile, {
+                      const igCopy = generateVehicleAdCopy(effectiveVehicle, profile, {
                         channel: 'instagram',
                         includeFinancingHook: true,
                         includeCardDownPayment: true,
@@ -499,25 +539,32 @@ export function VehicleDetailModal({
                       const result = await shareOrDownloadInstagramFiles({
                         files,
                         caption: igCopy.body,
-                        title: `${vehicle.brand} ${vehicle.model} ${vehicle.year}`,
+                        title: `${effectiveVehicle.brand} ${effectiveVehicle.model} ${effectiveVehicle.year}`,
                       });
                       if (result.mode === 'shared') {
                         setInstagramStatus(
-                          `Compartilhamento aberto (${nameLabel} ${dimLabel}) e legenda copiada! Escolha o Instagram e publique.`
+                          files.length > 1
+                            ? `${files.length} imagens (${nameLabel} ${dimLabel}) prontas e legenda copiada! Salve na galeria ou escolha o Instagram para publicar.`
+                            : `Compartilhamento aberto (${nameLabel} ${dimLabel}) e legenda copiada! Escolha o Instagram e publique.`
                         );
                       } else if (result.mode === 'needs_tap') {
                         setInstagramStatus(
-                          `Arte ${nameLabel} (${dimLabel}) pronta! Toque mais uma vez em "Subir direto p/ Instagram" para abrir o app.`
+                          files.length > 1
+                            ? `As ${files.length} imagens (${nameLabel} ${dimLabel}) já estão prontas! Toque mais uma vez em "Subir direto p/ Instagram" para abrir o compartilhamento.`
+                            : `Arte ${nameLabel} (${dimLabel}) pronta! Toque mais uma vez em "Subir direto p/ Instagram" para abrir o app.`
                         );
                       } else if (result.mode === 'downloaded') {
                         setInstagramStatus(
-                          `Arte ${nameLabel} (${dimLabel}) baixada e legenda copiada! Abra o Instagram ou Meta Business Suite abaixo para subir.`
+                          files.length > 1
+                            ? `Todas as ${files.length} imagens (${nameLabel} ${dimLabel}) baixadas e legenda copiada! Abra o Instagram ou Meta Business Suite abaixo para subir.`
+                            : `Arte ${nameLabel} (${dimLabel}) baixada e legenda copiada! Abra o Instagram ou Meta Business Suite abaixo para subir.`
                         );
                       }
                     } catch {
                       setInstagramStatus('Não foi possível gerar a arte agora. Tente novamente.');
                     } finally {
                       setPostingIgMode(null);
+                      setIgBuildProgress(null);
                     }
                   }}
                   className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-bold text-white bg-gradient-to-r from-pink-600 via-rose-600 to-amber-500 hover:from-pink-700 hover:via-rose-700 hover:to-amber-600 disabled:opacity-60 rounded-lg shadow-xs transition-all whitespace-nowrap cursor-pointer"
@@ -525,12 +572,16 @@ export function VehicleDetailModal({
                   {postingIgMode === 'single' ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                      Gerando {igFormat === 'stories_1920' ? '1080×1920' : '1080×1080'}...
+                      {igBuildProgress
+                        ? `Gerando ${igBuildProgress.done}/${igBuildProgress.total}...`
+                        : `Gerando ${igFormat === 'stories_1920' ? '1080×1920' : '1080×1080'}...`}
                     </>
                   ) : (
                     <>
                       <Instagram className="w-3.5 h-3.5 shrink-0" />
-                      Subir direto p/ Instagram
+                      {galleryPhotos.length > 1
+                        ? `Subir p/ Instagram (${Math.min(10, galleryPhotos.length)} fotos)`
+                        : 'Subir direto p/ Instagram'}
                     </>
                   )}
                 </button>
@@ -542,46 +593,79 @@ export function VehicleDetailModal({
                     setInstagramStatus(null);
                     const dimLabel = igFormat === 'stories_1920' ? '1080×1920' : '1080×1080';
                     const nameLabel = igFormat === 'stories_1920' ? 'Stories' : 'Carrossel';
-                    const targetMode: 'single' | 'carousel' =
-                      galleryPhotos.length > 1 ? 'carousel' : 'single';
                     try {
-                      const coverUrl = currentPhoto?.dataUrl || vehicle.imageUrl;
+                      const pickedDir = await tryPickDesktopDirectory();
+                      if (pickedDir.cancelled) {
+                        setInstagramStatus(
+                          'Download cancelado: selecione uma pasta no computador para salvar as imagens do veículo.'
+                        );
+                        return;
+                      }
+
+                      let effectiveVehicle = vehicle;
+                      if (
+                        onEnsureVehiclePhotos &&
+                        !effectiveVehicle.cloudGalleryLoaded &&
+                        (effectiveVehicle.hasCloudGallery || (effectiveVehicle.photos?.length ?? 0) <= 1)
+                      ) {
+                        const hydrated = await onEnsureVehiclePhotos(effectiveVehicle.id);
+                        if (hydrated && typeof hydrated === 'object' && 'id' in hydrated) {
+                          effectiveVehicle = hydrated as Vehicle;
+                        }
+                      }
+                      const effectivePhotos = getPublicVehiclePhotos(effectiveVehicle);
+                      const effectiveTargetMode: 'single' | 'carousel' =
+                        effectivePhotos.length > 1 ? 'carousel' : 'single';
+                      const selectedUrl = currentPhoto?.dataUrl || effectiveVehicle.imageUrl;
+                      const coverUrl = effectivePhotos.some((p) => p.url === selectedUrl)
+                        ? selectedUrl
+                        : effectivePhotos[0]?.url || effectiveVehicle.imageUrl;
                       let files: File[];
 
                       if (
                         cachedIgFiles &&
                         cachedIgFiles.coverUrl === coverUrl &&
                         cachedIgFiles.format === igFormat &&
-                        cachedIgFiles.mode === targetMode &&
-                        cachedIgFiles.files.length > 0
+                        cachedIgFiles.mode === effectiveTargetMode &&
+                        cachedIgFiles.files.length >= Math.min(10, Math.max(1, effectivePhotos.length))
                       ) {
                         files = cachedIgFiles.files;
                       } else {
                         const built = await buildInstagramPostFiles({
-                          vehicle,
+                          vehicle: effectiveVehicle,
                           profile,
                           coverPhotoUrl: coverUrl,
-                          mode: targetMode,
+                          mode: effectiveTargetMode,
                           format: igFormat,
                           maxCarouselSlides: 10,
                           onProgress: (done, total) => setIgBuildProgress({ done, total }),
                         });
                         files = built.files;
-                        setCachedIgFiles({ coverUrl, format: igFormat, mode: targetMode, files });
+                        setCachedIgFiles({ coverUrl, format: igFormat, mode: effectiveTargetMode, files });
                       }
 
-                      const igCopy = generateVehicleAdCopy(vehicle, profile, {
+                      const igCopy = generateVehicleAdCopy(effectiveVehicle, profile, {
                         channel: 'instagram',
                         includeFinancingHook: true,
                         includeCardDownPayment: true,
                         includeZeroDownOption: false,
                       });
                       await copyTextSafely(igCopy.body);
-                      triggerFilesDownload(files);
+                      const saved = await saveInstagramFilesToVehicleFolder({
+                        files,
+                        vehicle: effectiveVehicle,
+                        format: igFormat,
+                        caption: igCopy.body,
+                        directoryHandle: pickedDir.handle,
+                      });
                       setInstagramStatus(
-                        files.length > 1
-                          ? `Todas as ${files.length} imagens (${nameLabel} ${dimLabel}) foram baixadas e a legenda foi copiada! Abra o Instagram abaixo para subir.`
-                          : `Imagem ${nameLabel} (${dimLabel}) baixada e legenda copiada! Abra o Instagram abaixo para subir.`
+                        saved.mode === 'directory'
+                          ? `Pasta "${saved.folderName}" criada no seu computador com ${saved.fileCount} imagem(ns) e legenda!`
+                          : saved.mode === 'zip'
+                            ? `Arquivo "${saved.folderName}.zip" baixado com a pasta "${saved.folderName}" (${saved.fileCount} imagem(ns) + legenda)!`
+                            : files.length > 1
+                              ? `Todas as ${files.length} imagens (${nameLabel} ${dimLabel}) foram baixadas e a legenda foi copiada! Abra o Instagram abaixo para subir.`
+                              : `Imagem ${nameLabel} (${dimLabel}) baixada e legenda copiada! Abra o Instagram abaixo para subir.`
                       );
                     } catch {
                       setInstagramStatus('Não foi possível baixar todas as imagens agora. Tente novamente.');
@@ -605,6 +689,73 @@ export function VehicleDetailModal({
                       {galleryPhotos.length > 1
                         ? `Baixar todas (${Math.min(10, galleryPhotos.length)} imagens)`
                         : 'Baixar imagem pronta'}
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={postingIgMode !== null}
+                  onClick={async () => {
+                    setPostingIgMode('status_card');
+                    setInstagramStatus(null);
+                    try {
+                      let effectiveVehicle = vehicle;
+                      if (
+                        onEnsureVehiclePhotos &&
+                        !effectiveVehicle.cloudGalleryLoaded &&
+                        (effectiveVehicle.hasCloudGallery || (effectiveVehicle.photos?.length ?? 0) <= 1)
+                      ) {
+                        const hydrated = await onEnsureVehiclePhotos(effectiveVehicle.id);
+                        if (hydrated && typeof hydrated === 'object' && 'id' in hydrated) {
+                          effectiveVehicle = hydrated as Vehicle;
+                        }
+                      }
+                      const lateral = pickLateralVehiclePhoto(effectiveVehicle);
+                      const { file } = await buildStatusLateralImageFile({
+                        vehicle: effectiveVehicle,
+                        profile,
+                        photoUrl: lateral?.url,
+                      });
+                      const vehicleTitle = `${effectiveVehicle.brand} ${effectiveVehicle.model} ${effectiveVehicle.year}`;
+                      const priceText = formatListingPrice(
+                        calculateListingPrice(effectiveVehicle)
+                      );
+                      const statusCaption = `${vehicleTitle} — ${priceText}\nChama no WhatsApp: ${profile.whatsappNumber}`;
+                      const result = await shareOrDownloadInstagramFiles({
+                        files: [file],
+                        caption: statusCaption,
+                        title: `Status — ${vehicleTitle}`,
+                      });
+                      if (result.mode === 'shared') {
+                        setInstagramStatus(
+                          `Imagem única de Status (${lateral?.label || 'Lateral'} · 1080×1920) pronta para postar no WhatsApp Status ou Instagram Stories!`
+                        );
+                      } else if (result.mode === 'needs_tap') {
+                        setInstagramStatus(
+                          `Imagem única de Status (${lateral?.label || 'Lateral'} · 1080×1920) pronta! Toque novamente para abrir o compartilhamento.`
+                        );
+                      } else {
+                        setInstagramStatus(
+                          `Imagem única de Status (${lateral?.label || 'Lateral'} · 1080×1920) baixada com nome, modelo, ano, valor e seu WhatsApp (${profile.whatsappNumber})!`
+                        );
+                      }
+                    } catch {
+                      setInstagramStatus('Não foi possível gerar a imagem de Status agora. Tente novamente.');
+                    } finally {
+                      setPostingIgMode(null);
+                    }
+                  }}
+                  className="min-[440px]:col-span-2 w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 rounded-lg shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  {postingIgMode === 'status_card' ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      Gerando Status 1080×1920 (foto lateral)...
+                    </>
+                  ) : (
+                    <>
+                      <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                      Status Whats / Insta (1 foto lateral · 1080×1920)
                     </>
                   )}
                 </button>

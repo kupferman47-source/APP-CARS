@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Check, Link2, Search, Share2, SlidersHorizontal } from 'lucide-react';
+import { ArrowRight, Banknote, Check, Link2, Search, Share2, SlidersHorizontal, X } from 'lucide-react';
 import type { AppSection, BodyType, BrokerProfile, Vehicle } from '../types';
 import { HERO_IMAGE_PATH } from '../data/initialData';
 import {
@@ -27,6 +27,19 @@ type SortOption = 'recentes' | 'menor-preco' | 'menor-km';
 
 const BODY_FILTERS: BodyFilter[] = ['Todos', 'Carros', 'Motos', 'SUV', 'Sedan', 'Hatch', 'Picape', 'Caminhão'];
 
+const MAX_PRICE_PRESETS = [
+  { value: '', label: 'Qualquer valor' },
+  { value: '20000', label: 'Até R$ 20 mil' },
+  { value: '25000', label: 'Até R$ 25 mil' },
+  { value: '35000', label: 'Até R$ 35 mil' },
+  { value: '45000', label: 'Até R$ 45 mil' },
+  { value: '60000', label: 'Até R$ 60 mil' },
+  { value: '80000', label: 'Até R$ 80 mil' },
+  { value: '100000', label: 'Até R$ 100 mil' },
+  { value: '150000', label: 'Até R$ 150 mil' },
+  { value: 'custom', label: 'Outro valor...' },
+] as const;
+
 export function StorefrontView({
   vehicles,
   profile,
@@ -35,8 +48,21 @@ export function StorefrontView({
 }: StorefrontViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [bodyFilter, setBodyFilter] = useState<BodyFilter>('Todos');
+  const [maxPricePreset, setMaxPricePreset] = useState<string>('');
+  const [customMaxPrice, setCustomMaxPrice] = useState<string>('');
   const [sortBy, setSortBy] = useState<SortOption>('recentes');
   const [copiedVehicleId, setCopiedVehicleId] = useState<string | null>(null);
+
+  const activeMaxPrice = useMemo(() => {
+    if (!maxPricePreset) return null;
+    if (maxPricePreset === 'custom') {
+      const digits = customMaxPrice.replace(/\D/g, '');
+      const parsed = digits ? Number(digits) : 0;
+      return parsed > 0 ? parsed : null;
+    }
+    const parsed = Number(maxPricePreset);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }, [maxPricePreset, customMaxPrice]);
 
   const handleCopyVehicleLink = async (vehicle: Vehicle) => {
     const shareUrl = buildVehicleShareUrl(vehicle.id);
@@ -67,7 +93,10 @@ export function StorefrontView({
               : v.bodyType === bodyFilter;
       const searchable = `${v.brand} ${v.model} ${v.version} ${v.year} ${v.city}`.toLowerCase();
       const matchesSearch = !q || searchable.includes(q);
-      return matchesBody && matchesSearch;
+      const listingPrice = calculateListingPrice(v);
+      const matchesMaxPrice =
+        activeMaxPrice === null || (listingPrice > 0 && listingPrice <= activeMaxPrice);
+      return matchesBody && matchesSearch && matchesMaxPrice;
     });
 
     if (sortBy === 'menor-preco') {
@@ -81,7 +110,7 @@ export function StorefrontView({
       return [...list].sort((a, b) => a.mileage - b.mileage);
     }
     return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }, [publishedVehicles, searchQuery, bodyFilter, sortBy]);
+  }, [publishedVehicles, searchQuery, bodyFilter, activeMaxPrice, sortBy]);
 
   return (
     <div className="space-y-8 sm:space-y-12 lg:space-y-16 pb-10 lg:pb-20">
@@ -185,28 +214,106 @@ export function StorefrontView({
 
       {/* Section 2: Featured Collection & Filters */}
       <section id="estoque-vitrine" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6 sm:space-y-8">
-        <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4 sm:gap-5">
-          <div>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-950 tracking-tight">
-              Estoque selecionado
-            </h2>
-            <p className="text-sm text-slate-600 mt-1">
-              Carros e motos particulares disponíveis para compra à vista, financiada ou troca sob avaliação.
-            </p>
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+            <div>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-950 tracking-tight">
+                Estoque selecionado
+              </h2>
+              <p className="text-sm text-slate-600 mt-1">
+                Carros e motos particulares disponíveis para compra à vista, financiada ou troca sob avaliação.
+              </p>
+            </div>
+            {(activeMaxPrice !== null || searchQuery.trim() || bodyFilter !== 'Todos') && (
+              <div className="inline-flex items-center gap-2 text-xs text-slate-700 bg-slate-100 border border-slate-200 px-3 py-1.5 rounded-lg self-start sm:self-auto">
+                <span>
+                  <strong>{filteredVehicles.length}</strong> veículo(s)
+                  {activeMaxPrice !== null ? ` até ${formatBRL(activeMaxPrice)}` : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setBodyFilter('Todos');
+                    setMaxPricePreset('');
+                    setCustomMaxPrice('');
+                  }}
+                  className="inline-flex items-center gap-0.5 font-semibold text-blue-700 hover:text-blue-800 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  Limpar
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Filter & Search Toolbar */}
-          <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
-            <div className="relative flex-1 md:flex-initial">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar modelo, marca ou ano..."
-                aria-label="Buscar veículo"
-                className="w-full md:w-64 pl-9 pr-3 py-2.5 sm:py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700 focus:border-blue-700"
-              />
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1">
+              <div className="relative flex-1 sm:max-w-xs">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar modelo, marca ou ano..."
+                  aria-label="Buscar veículo"
+                  className="w-full pl-9 pr-3 py-2.5 sm:py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700 focus:border-blue-700"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+                <div className="relative flex items-center flex-1 sm:flex-initial">
+                  <Banknote className="w-3.5 h-3.5 text-emerald-700 absolute left-3 pointer-events-none" />
+                  <select
+                    aria-label="Filtrar por valor máximo"
+                    value={maxPricePreset}
+                    onChange={(e) => setMaxPricePreset(e.target.value)}
+                    className={`w-full sm:w-auto pl-8 pr-7 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-semibold border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700 cursor-pointer ${
+                      activeMaxPrice !== null
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                        : 'bg-white border-slate-300 text-slate-700'
+                    }`}
+                  >
+                    {MAX_PRICE_PRESETS.map((opt) => (
+                      <option key={opt.value || 'all'} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {maxPricePreset === 'custom' && (
+                  <div className="relative flex items-center w-36">
+                    <span className="text-xs font-semibold text-slate-500 absolute left-2.5 pointer-events-none">
+                      R$
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={customMaxPrice}
+                      onChange={(e) => setCustomMaxPrice(e.target.value)}
+                      placeholder="Ex: 35000"
+                      aria-label="Valor máximo personalizado"
+                      className="w-full pl-8 pr-2.5 py-2 text-xs font-semibold bg-white border border-emerald-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                    />
+                  </div>
+                )}
+
+                <div className="relative flex items-center flex-1 sm:flex-initial">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500 absolute left-3 pointer-events-none" />
+                  <select
+                    aria-label="Ordenar veículos"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as SortOption)}
+                    className="w-full sm:w-auto pl-8 pr-7 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-700 cursor-pointer"
+                  >
+                    <option value="recentes">Mais recentes</option>
+                    <option value="menor-preco">Menor preço</option>
+                    <option value="menor-km">Menor km</option>
+                  </select>
+                </div>
+              </div>
             </div>
 
             <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto no-scrollbar max-w-full">
@@ -225,20 +332,6 @@ export function StorefrontView({
                 </button>
               ))}
             </div>
-
-            <div className="relative flex items-center shrink-0">
-              <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500 absolute left-3 pointer-events-none" />
-              <select
-                aria-label="Ordenar veículos"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as SortOption)}
-                className="w-full md:w-auto pl-8 pr-7 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-medium bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-700 cursor-pointer"
-              >
-                <option value="recentes">Mais recentes</option>
-                <option value="menor-preco">Menor preço</option>
-                <option value="menor-km">Menor km</option>
-              </select>
-            </div>
           </div>
         </div>
 
@@ -249,13 +342,15 @@ export function StorefrontView({
               Nenhum veículo encontrado com esse filtro
             </p>
             <p className="text-sm text-slate-600">
-              Limpe a busca ou cadastre um novo veículo pelo Painel do Corretor.
+              Limpe os filtros ou ajuste o valor máximo para ver mais veículos disponíveis.
             </p>
             <button
               type="button"
               onClick={() => {
                 setSearchQuery('');
                 setBodyFilter('Todos');
+                setMaxPricePreset('');
+                setCustomMaxPrice('');
               }}
               className="mt-2 inline-flex items-center px-4 py-2 text-sm font-semibold text-blue-700 hover:text-blue-800 cursor-pointer"
             >

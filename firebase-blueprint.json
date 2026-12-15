@@ -9,7 +9,19 @@
         "brand": { "type": "string" },
         "model": { "type": "string" },
         "year": { "type": "number" },
-        "status": { "type": "string" }
+        "status": { "type": "string" },
+        "hasCloudGallery": { "type": "boolean" }
+      }
+    },
+    "VehiclePhotoDoc": {
+      "title": "VehiclePhotoDoc",
+      "description": "Individual vehicle photo stored in subcollection to stay within 1MB document limit",
+      "type": "object",
+      "properties": {
+        "slotId": { "type": "string" },
+        "label": { "type": "string" },
+        "dataUrl": { "type": "string" },
+        "order": { "type": "number" }
       }
     },
     "BuyerLead": {
@@ -46,6 +58,10 @@
     "/vehicles/{vehicleId}": {
       "schema": "Vehicle",
       "description": "Individual vehicle documents for scalable cloud inventory"
+    },
+    "/vehicles/{vehicleId}/photos/{photoId}": {
+      "schema": "VehiclePhotoDoc",
+      "description": "Individual full-resolution photos for a vehicle"
     },
     "/leads/{leadId}": {
       "schema": "BuyerLead",

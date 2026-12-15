@@ -1,3 +1,4 @@
+import JSZip from 'jszip';
 import type { BrokerProfile, Vehicle } from '../types';
 import {
   calculateListingPrice,
@@ -38,8 +39,8 @@ export function getPublicVehiclePhotos(vehicle: Vehicle): InstagramPhotoItem[] {
     }
   }
 
-  if (vehicle.imageUrl && !seen.has(vehicle.imageUrl)) {
-    items.unshift({
+  if (items.length === 0 && typeof vehicle.imageUrl === 'string' && vehicle.imageUrl) {
+    items.push({
       url: vehicle.imageUrl,
       label: 'Foto principal',
     });
@@ -921,18 +922,340 @@ export async function buildInstagramPostFiles(params: {
   return { files, coverDataUrl };
 }
 
+export function pickLateralVehiclePhoto(vehicle: Vehicle): InstagramPhotoItem | null {
+  const photos = getPublicVehiclePhotos(vehicle);
+  if (photos.length === 0) return null;
+
+  const isNonLateralDetail = (text: string) =>
+    /painel|banco|volante|velocimetro|velocímetro|km|motor|porta-malas|frente reta|traseira reta/i.test(
+      text
+    );
+
+  // 1. Explicit lateral / side / profile label
+  const explicitLateral = photos.find((p) => {
+    const label = p.label || '';
+    return /\b(lateral|lado|perfil|side)\b/i.test(label) && !isNonLateralDetail(label);
+  });
+  if (explicitLateral) return explicitLateral;
+
+  // 2. Diagonal 3/4 angles (show the side profile clearly); prefer secondary 3/4 exterior angle first
+  const threeQuarter =
+    photos.find((p, idx) => idx > 0 && /(3\/4|dianteira|traseira)/i.test(p.label || '') && !isNonLateralDetail(p.label || '')) ||
+    photos.find((p) => /(3\/4)/i.test(p.label || '') && !isNonLateralDetail(p.label || ''));
+  if (threeQuarter) return threeQuarter;
+
+  // 3. Secondary exterior photo (often side profile in multi-photo imports), else first exterior photo
+  const secondaryExterior = photos.find((p, idx) => idx > 0 && !isNonLateralDetail(p.label || ''));
+  return secondaryExterior || photos[0];
+}
+
+export async function renderStatusLateralCardCanvas(
+  vehicle: Vehicle,
+  profile: BrokerProfile,
+  photoUrl: string
+): Promise<HTMLCanvasElement> {
+  const canvas = document.createElement('canvas');
+  canvas.width = STORY_WIDTH;
+  canvas.height = STORY_HEIGHT;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Contexto 2D indisponível.');
+
+  const listingPrice = calculateListingPrice(vehicle);
+  const priceLabel = formatListingPrice(listingPrice);
+  const padX = 56;
+  const contentW = STORY_WIDTH - padX * 2;
+
+  ctx.fillStyle = '#0B1120';
+  ctx.fillRect(0, 0, STORY_WIDTH, STORY_HEIGHT);
+
+  ctx.fillStyle = '#10B981';
+  ctx.fillRect(0, 0, STORY_WIDTH, 10);
+
+  // Safe top zone header (y: 148..214)
+  const headerY = 148;
+  drawRoundedRect(ctx, padX, headerY, contentW, 66, 14);
+  ctx.fillStyle = '#111C33';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = `800 22px ${FONT_STACK}`;
+  ctx.fillText(
+    truncateToWidth(ctx, (profile.brandName || 'Classificados Paraíso-TO').toUpperCase(), 620),
+    padX + 22,
+    headerY + 34
+  );
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#34D399';
+  ctx.font = `700 20px ${FONT_STACK}`;
+  ctx.fillText(
+    truncateToWidth(ctx, vehicle.city || profile.city || 'Paraíso-TO', 290),
+    STORY_WIDTH - padX - 22,
+    headerY + 34
+  );
+
+  // Car Name, Model & Year Block (y: 244..446)
+  let cursorY = 246;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#34D399';
+  ctx.font = `800 26px ${FONT_STACK}`;
+  ctx.fillText(
+    truncateToWidth(ctx, `${vehicle.brand.toUpperCase()}  ·  ANO ${vehicle.year}`, contentW),
+    padX,
+    cursorY
+  );
+  cursorY += 38;
+
+  const modelTitle = [vehicle.model, vehicle.version]
+    .filter((part) => typeof part === 'string' && part.trim().length > 0)
+    .join(' ')
+    .trim();
+  const titleFontSize = modelTitle.length > 26 ? 46 : 54;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `800 ${titleFontSize}px ${FONT_STACK}`;
+  const titleLines = wrapTextLines(ctx, modelTitle || vehicle.brand, contentW, 2);
+  for (const line of titleLines) {
+    ctx.fillText(line, padX, cursorY);
+    cursorY += titleFontSize + 8;
+  }
+
+  cursorY += 6;
+  ctx.fillStyle = '#CBD5E1';
+  ctx.font = `500 22px ${FONT_STACK}`;
+  const specs = [formatMileage(vehicle.mileage), vehicle.transmission, vehicle.fuel]
+    .filter(Boolean)
+    .join('  •  ');
+  ctx.fillText(truncateToWidth(ctx, specs, contentW), padX, cursorY);
+
+  // Giant Uncut Lateral Photo Stage (y: 462..1332 => 870px tall)
+  const stageY = 462;
+  const stageH = 870;
+  try {
+    const img = await loadImage(photoUrl);
+    drawContainedPhotoWithAmbientFill(ctx, img, 0, stageY, STORY_WIDTH, stageH, 12);
+  } catch {
+    ctx.fillStyle = '#1E293B';
+    ctx.fillRect(0, stageY, STORY_WIDTH, stageH);
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = `600 26px ${FONT_STACK}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('Foto indisponível', STORY_WIDTH / 2, stageY + stageH / 2);
+  }
+
+  // Price & Broker WhatsApp Number Card (y: 1364..1698 => safe above bottom reply bar)
+  const cardX = padX;
+  const cardY = 1364;
+  const cardW = contentW;
+  const cardH = 334;
+
+  drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 22);
+  ctx.fillStyle = '#0F172A';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(16, 185, 129, 0.65)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = `700 20px ${FONT_STACK}`;
+  ctx.fillText(
+    listingPrice > 0 ? 'VALOR DO VEÍCULO' : 'CONDIÇÃO DE VENDA',
+    STORY_WIDTH / 2,
+    cardY + 26
+  );
+
+  ctx.fillStyle = '#34D399';
+  ctx.font = `800 ${listingPrice > 0 ? 72 : 52}px ${MONO_STACK}`;
+  ctx.fillText(priceLabel, STORY_WIDTH / 2, cardY + 56);
+
+  // Broker Phone Strip
+  const waBoxX = cardX + 28;
+  const waBoxY = cardY + 158;
+  const waBoxW = cardW - 56;
+  const waBoxH = 146;
+
+  drawRoundedRect(ctx, waBoxX, waBoxY, waBoxW, waBoxH, 16);
+  ctx.fillStyle = '#064E3B';
+  ctx.fill();
+  ctx.strokeStyle = '#10B981';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  ctx.fillStyle = '#A7F3D0';
+  ctx.font = `800 20px ${FONT_STACK}`;
+  ctx.fillText('FALE COMIGO NO WHATSAPP', STORY_WIDTH / 2, waBoxY + 22);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `800 48px ${MONO_STACK}`;
+  ctx.fillText(
+    profile.whatsappNumber || '(66) 99680-9480',
+    STORY_WIDTH / 2,
+    waBoxY + 54
+  );
+
+  ctx.fillStyle = '#D1FAE5';
+  ctx.font = `600 18px ${FONT_STACK}`;
+  ctx.fillText('Financiamento em até 60x · Cartão até 12x', STORY_WIDTH / 2, waBoxY + 112);
+
+  return canvas;
+}
+
+export async function buildStatusLateralImageFile(params: {
+  vehicle: Vehicle;
+  profile: BrokerProfile;
+  photoUrl?: string;
+}): Promise<{ file: File; dataUrl: string; usedPhotoUrl: string }> {
+  const { vehicle, profile, photoUrl } = params;
+  const fallbackLateral = pickLateralVehiclePhoto(vehicle);
+  const usedPhotoUrl = photoUrl || fallbackLateral?.url || vehicle.imageUrl;
+  const slug = slugifyFileName(`${vehicle.brand}-${vehicle.model}-${vehicle.year}`) || 'veiculo';
+
+  const canvas = await renderStatusLateralCardCanvas(vehicle, profile, usedPhotoUrl);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+  const blob = await canvasToBlob(canvas, 0.92);
+  const file = new File([blob], `status-${slug}-lateral-1080x1920.jpg`, {
+    type: 'image/jpeg',
+  });
+  return { file, dataUrl, usedPhotoUrl };
+}
+
+export interface PickerFileWritable {
+  write: (data: Blob | BufferSource | string) => Promise<void>;
+  close: () => Promise<void>;
+}
+
+export interface PickerFileHandle {
+  createWritable: () => Promise<PickerFileWritable>;
+}
+
+export interface PickerDirectoryHandle {
+  name?: string;
+  getDirectoryHandle: (
+    name: string,
+    options?: { create?: boolean }
+  ) => Promise<PickerDirectoryHandle>;
+  getFileHandle: (
+    name: string,
+    options?: { create?: boolean }
+  ) => Promise<PickerFileHandle>;
+  queryPermission?: (descriptor?: { mode?: 'read' | 'readwrite' }) => Promise<string>;
+  requestPermission?: (descriptor?: { mode?: 'read' | 'readwrite' }) => Promise<string>;
+}
+
+let cachedDesktopParentDir: PickerDirectoryHandle | null = null;
+
+function sanitizeFolderSegment(value: string): string {
+  return value
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/[. ]+$/g, '')
+    .trim();
+}
+
+export async function buildCleanMarketplacePhotoFiles(params: {
+  vehicle: Vehicle;
+  maxPhotos?: number;
+}): Promise<File[]> {
+  const { vehicle, maxPhotos = 10 } = params;
+  const photos = getPublicVehiclePhotos(vehicle).slice(0, maxPhotos);
+  const slug = slugifyFileName(`${vehicle.brand}-${vehicle.model}-${vehicle.year}`) || 'veiculo';
+  const files: File[] = [];
+
+  for (let i = 0; i < photos.length; i++) {
+    const num = String(i + 1).padStart(2, '0');
+    try {
+      const img = await loadImage(photos[i].url);
+      const srcW = img.naturalWidth || img.width || 1200;
+      const srcH = img.naturalHeight || img.height || 900;
+      const scale = Math.min(1, 1600 / Math.max(srcW, srcH));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(srcW * scale));
+      canvas.height = Math.max(1, Math.round(srcH * scale));
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const blob = await canvasToBlob(canvas, 0.92);
+        files.push(
+          new File([blob], `marketplace-${slug}-${num}.jpg`, { type: 'image/jpeg' })
+        );
+        continue;
+      }
+    } catch {
+      // Fallback: try fetching raw image blob if canvas draw is tainted
+    }
+
+    try {
+      const response = await fetch(photos[i].url);
+      if (response.ok) {
+        const blob = await response.blob();
+        const ext = blob.type.includes('png') ? 'png' : 'jpg';
+        files.push(
+          new File([blob], `marketplace-${slug}-${num}.${ext}`, {
+            type: blob.type || 'image/jpeg',
+          })
+        );
+      }
+    } catch {
+      // Skip unreadable external photo
+    }
+  }
+
+  return files;
+}
+
+export function buildVehicleFolderName(
+  vehicle: Vehicle,
+  format?: InstagramFormat | 'marketplace'
+): string {
+  const listingPrice = calculateListingPrice(vehicle);
+  const priceLabel = listingPrice > 0 ? formatListingPrice(listingPrice) : 'A combinar';
+  const carTitle = [vehicle.brand, vehicle.model, vehicle.version]
+    .filter((part) => typeof part === 'string' && part.trim().length > 0)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const dimSuffix =
+    format === 'stories_1920'
+      ? ' (1080x1920)'
+      : format === 'carousel_1080'
+        ? ' (1080x1080)'
+        : format === 'marketplace'
+          ? ' (Marketplace)'
+          : '';
+  const baseName = `${carTitle || 'Veiculo'} ${vehicle.year || ''} - ${priceLabel}${dimSuffix}`;
+  const cleaned = sanitizeFolderSegment(baseName) || 'Veiculo';
+  return cleaned.length > 110 ? cleaned.slice(0, 110).trim() : cleaned;
+}
+
+export function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
 export function triggerFilesDownload(files: File[]): void {
+  const downloadOne = (file: File) => {
+    triggerBlobDownload(file, file.name);
+  };
+
   files.forEach((file, index) => {
-    setTimeout(() => {
-      const url = URL.createObjectURL(file);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = file.name;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
-    }, index * 320);
+    if (index === 0) {
+      downloadOne(file);
+    } else {
+      setTimeout(() => downloadOne(file), index * 320);
+    }
   });
 }
 
@@ -950,6 +1273,129 @@ export function isMobileShareDevice(): boolean {
   const ua = navigator.userAgent || '';
   if (/Android/i.test(ua)) return true;
   return isIOSDevice();
+}
+
+export async function tryPickDesktopDirectory(): Promise<{
+  cancelled: boolean;
+  handle: PickerDirectoryHandle | null;
+}> {
+  if (typeof window === 'undefined' || isMobileShareDevice()) {
+    return { cancelled: false, handle: null };
+  }
+
+  let isTopWindow = false;
+  try {
+    isTopWindow = window.self === window.top;
+  } catch {
+    isTopWindow = false;
+  }
+
+  const picker = (
+    window as unknown as {
+      showDirectoryPicker?: (options?: {
+        id?: string;
+        mode?: 'read' | 'readwrite';
+        startIn?: 'desktop' | 'documents' | 'downloads' | 'music' | 'pictures' | 'videos';
+      }) => Promise<PickerDirectoryHandle>;
+    }
+  ).showDirectoryPicker;
+
+  if (!isTopWindow || typeof picker !== 'function') {
+    return { cancelled: false, handle: null };
+  }
+
+  if (cachedDesktopParentDir) {
+    try {
+      const state = await cachedDesktopParentDir.queryPermission?.({ mode: 'readwrite' });
+      if (state === 'granted') {
+        return { cancelled: false, handle: cachedDesktopParentDir };
+      }
+      const requested = await cachedDesktopParentDir.requestPermission?.({ mode: 'readwrite' });
+      if (requested === 'granted') {
+        return { cancelled: false, handle: cachedDesktopParentDir };
+      }
+    } catch {
+      cachedDesktopParentDir = null;
+    }
+  }
+
+  try {
+    const handle = await picker({
+      id: 'rotaprime-veiculos',
+      mode: 'readwrite',
+      startIn: 'downloads',
+    });
+    cachedDesktopParentDir = handle;
+    return { cancelled: false, handle };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return { cancelled: true, handle: null };
+    }
+    return { cancelled: false, handle: null };
+  }
+}
+
+export async function saveInstagramFilesToVehicleFolder(params: {
+  files: File[];
+  vehicle: Vehicle;
+  format?: InstagramFormat | 'marketplace';
+  caption?: string;
+  captionFileName?: string;
+  directoryHandle?: PickerDirectoryHandle | null;
+}): Promise<{
+  mode: 'directory' | 'zip' | 'files';
+  folderName: string;
+  fileCount: number;
+}> {
+  const {
+    files,
+    vehicle,
+    format,
+    caption,
+    captionFileName = 'legenda-instagram.txt',
+    directoryHandle,
+  } = params;
+  const folderName = buildVehicleFolderName(vehicle, format);
+
+  if (directoryHandle) {
+    try {
+      const subDir = await directoryHandle.getDirectoryHandle(folderName, { create: true });
+      for (const file of files) {
+        const fileHandle = await subDir.getFileHandle(file.name, { create: true });
+        const writable = await fileHandle.createWritable();
+        await writable.write(file);
+        await writable.close();
+      }
+      if (caption && caption.trim().length > 0) {
+        const captionHandle = await subDir.getFileHandle(captionFileName, { create: true });
+        const writable = await captionHandle.createWritable();
+        await writable.write(caption);
+        await writable.close();
+      }
+      return { mode: 'directory', folderName, fileCount: files.length };
+    } catch {
+      cachedDesktopParentDir = null;
+    }
+  }
+
+  if (!isMobileShareDevice()) {
+    const zip = new JSZip();
+    const folder = zip.folder(folderName);
+    if (folder) {
+      for (const file of files) {
+        folder.file(file.name, file);
+      }
+      if (caption && caption.trim().length > 0) {
+        folder.file(captionFileName, caption);
+      }
+      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      triggerBlobDownload(zipBlob, `${folderName}.zip`);
+      return { mode: 'zip', folderName, fileCount: files.length };
+    }
+  }
+
+  triggerFilesDownload(files);
+  return { mode: 'files', folderName, fileCount: files.length };
 }
 
 export function canUseNativeFileShare(files: File[]): boolean {

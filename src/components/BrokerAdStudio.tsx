@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
   ExternalLink,
@@ -12,7 +14,9 @@ import {
   Loader2,
   MessageCircle,
   RotateCcw,
+  Search,
   Send,
+  Store,
 } from 'lucide-react';
 import type { BrokerProfile, Vehicle } from '../types';
 import {
@@ -25,16 +29,23 @@ import {
   copyTextSafely,
   formatBRL,
   formatListingPrice,
+  formatMileage,
   generateVehicleAdCopy,
+  inferVehicleCompleteness,
   type AdChannel,
 } from '../utils/formatters';
 import {
+  buildCleanMarketplacePhotoFiles,
   buildInstagramPostFiles,
+  buildStatusLateralImageFile,
   fetchInstagramApiStatus,
   getPublicVehiclePhotos,
+  pickLateralVehiclePhoto,
   publishInstagramCarouselViaApi,
+  saveInstagramFilesToVehicleFolder,
   shareOrDownloadInstagramFiles,
-  triggerFilesDownload,
+  triggerBlobDownload,
+  tryPickDesktopDirectory,
   type InstagramApiStatus,
   type InstagramFormat,
 } from '../utils/instagramPost';
@@ -45,6 +56,7 @@ interface BrokerAdStudioProps {
   initialVehicleId?: string | null;
   initialChannel?: AdChannel | null;
   brokerSessionToken?: string | null;
+  onEnsureVehiclePhotos?: (vehicleId: string) => void | Promise<unknown>;
   onBackToInventory?: () => void;
 }
 
@@ -57,7 +69,7 @@ const CHANNELS: { id: AdChannel; label: string; tip: string }[] = [
   {
     id: 'marketplace',
     label: 'Facebook Marketplace',
-    tip: 'Use título exato de busca (Marca + Modelo + Versão + Ano + Câmbio) e convide o interessado para consultar a aprovação real no CPF pelo WhatsApp.',
+    tip: 'Texto limpo (Completo/Básico + 2 a 3 destaques). Baixe as fotos limpas, copie título/texto em 1 clique e use Anterior/Próximo para avançar nos 100+ veículos.',
   },
   {
     id: 'whatsapp_grupo',
@@ -77,21 +89,37 @@ export function BrokerAdStudio({
   initialVehicleId,
   initialChannel,
   brokerSessionToken,
+  onEnsureVehiclePhotos,
   onBackToInventory,
 }: BrokerAdStudioProps) {
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>(
     initialVehicleId || vehicles[0]?.id || ''
   );
+  const [vehicleSearch, setVehicleSearch] = useState('');
   const [channel, setChannel] = useState<AdChannel>(initialChannel || 'instagram');
   const [includeFinancingHook, setIncludeFinancingHook] = useState(true);
   const [includeCardDownPayment, setIncludeCardDownPayment] = useState(true);
   const [includeZeroDownOption, setIncludeZeroDownOption] = useState(false);
+  const [completenessMode, setCompletenessMode] = useState<'auto' | 'completo' | 'basico'>('auto');
+  const [includeVehicleLink, setIncludeVehicleLink] = useState<boolean>(
+    (initialChannel || 'instagram') === 'whatsapp_grupo'
+  );
+  const userToggledLinkRef = useRef(false);
+  const [isDownloadingMarketplace, setIsDownloadingMarketplace] = useState(false);
+  const [marketplaceFeedback, setMarketplaceFeedback] = useState<{
+    tone: 'success' | 'info' | 'error';
+    message: string;
+  } | null>(null);
   const [customText, setCustomText] = useState('');
   const [copiedField, setCopiedField] = useState<'title' | 'body' | 'link' | null>(null);
 
   // Instagram Art Versions (Carrossel 1080x1080 & Stories 1080x1920)
   const [igFormat, setIgFormat] = useState<InstagramFormat>('carousel_1080');
-  const [igMode, setIgMode] = useState<'single' | 'carousel'>('single');
+  const [igMode, setIgMode] = useState<'single' | 'carousel'>(() => {
+    const startVehicle = vehicles.find((v) => v.id === (initialVehicleId || vehicles[0]?.id)) ?? vehicles[0];
+    return startVehicle && getPublicVehiclePhotos(startVehicle).length > 1 ? 'carousel' : 'single';
+  });
+  const userPickedIgModeForIdRef = useRef<string | null>(null);
   const [selectedCoverUrl, setSelectedCoverUrl] = useState<string>('');
   const [igPreviewUrl, setIgPreviewUrl] = useState<string | null>(null);
   const [igReadyFiles, setIgReadyFiles] = useState<File[]>([]);
@@ -107,6 +135,18 @@ export function BrokerAdStudio({
     message: string;
     showWebLinks?: boolean;
     publishedPermalink?: string | null;
+  } | null>(null);
+
+  // Single 1080x1920 Lateral Status Card (WhatsApp Status & Instagram Stories)
+  const [statusPhotoUrl, setStatusPhotoUrl] = useState<string>('');
+  const userPickedStatusPhotoForIdRef = useRef<string | null>(null);
+  const [statusPreviewUrl, setStatusPreviewUrl] = useState<string | null>(null);
+  const [statusReadyFile, setStatusReadyFile] = useState<File | null>(null);
+  const [isBuildingStatus, setIsBuildingStatus] = useState(false);
+  const [isSharingStatus, setIsSharingStatus] = useState(false);
+  const [statusFeedback, setStatusFeedback] = useState<{
+    tone: 'success' | 'info' | 'error';
+    message: string;
   } | null>(null);
 
   useEffect(() => {
@@ -129,31 +169,160 @@ export function BrokerAdStudio({
   useEffect(() => {
     if (initialChannel) {
       setChannel(initialChannel);
+      if (!userToggledLinkRef.current) {
+        setIncludeVehicleLink(initialChannel === 'whatsapp_grupo');
+      }
     }
   }, [initialChannel]);
 
+  const filteredVehicles = useMemo(() => {
+    const q = vehicleSearch
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    if (!q) return vehicles;
+    return vehicles.filter((v) => {
+      const hay = `${v.brand} ${v.model} ${v.version} ${v.year} ${v.color}`
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      return hay.includes(q);
+    });
+  }, [vehicles, vehicleSearch]);
+
   const selectedVehicle =
-    vehicles.find((v) => v.id === selectedVehicleId) ?? vehicles[0] ?? null;
+    vehicles.find((v) => v.id === selectedVehicleId) ?? filteredVehicles[0] ?? vehicles[0] ?? null;
+
+  const currentFilteredIndex = selectedVehicle
+    ? filteredVehicles.findIndex((v) => v.id === selectedVehicle.id)
+    : -1;
+
+  const stepVehicle = (delta: -1 | 1) => {
+    const list = filteredVehicles.length > 0 ? filteredVehicles : vehicles;
+    if (list.length <= 1 || !selectedVehicle) return;
+    const idx = list.findIndex((v) => v.id === selectedVehicle.id);
+    const baseIdx = idx === -1 ? 0 : idx;
+    const nextIdx = (baseIdx + delta + list.length) % list.length;
+    setSelectedVehicleId(list[nextIdx].id);
+  };
+
+  useEffect(() => {
+    if (!selectedVehicle || !onEnsureVehiclePhotos) return;
+    if (
+      !selectedVehicle.cloudGalleryLoaded &&
+      (selectedVehicle.hasCloudGallery || (selectedVehicle.photos?.length ?? 0) <= 1)
+    ) {
+      void onEnsureVehiclePhotos(selectedVehicle.id);
+    }
+  }, [
+    selectedVehicle?.id,
+    selectedVehicle?.hasCloudGallery,
+    selectedVehicle?.cloudGalleryLoaded,
+    selectedVehicle?.photos?.length,
+    onEnsureVehiclePhotos,
+  ]);
 
   const publicPhotos = useMemo(
     () => (selectedVehicle ? getPublicVehiclePhotos(selectedVehicle) : []),
     [selectedVehicle]
   );
 
-  // Reset selected cover photo & feedback only when the selected vehicle changes
+  // Reset feedback & default to all photos (carousel) when switching vehicle
   useEffect(() => {
+    setIgFeedback(null);
+    setMarketplaceFeedback(null);
+    setCompletenessMode('auto');
+    userPickedIgModeForIdRef.current = null;
     const firstPhoto = publicPhotos[0]?.url || selectedVehicle?.imageUrl || '';
     setSelectedCoverUrl(firstPhoto);
-    setIgFeedback(null);
-    if (publicPhotos.length <= 1) {
+    setIgMode(publicPhotos.length > 1 ? 'carousel' : 'single');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedVehicle?.id]);
+
+  // Automatically upgrade to carousel when cloud gallery finishes hydrating multi-photo vehicles
+  useEffect(() => {
+    if (!selectedVehicle) return;
+    if (userPickedIgModeForIdRef.current === selectedVehicle.id) return;
+    if (publicPhotos.length > 1 && igMode !== 'carousel') {
+      setIgMode('carousel');
+    } else if (publicPhotos.length <= 1 && !selectedVehicle.hasCloudGallery && igMode !== 'single') {
       setIgMode('single');
     }
-  }, [selectedVehicle?.id, publicPhotos, selectedVehicle?.imageUrl]);
+  }, [selectedVehicle, publicPhotos.length, igMode]);
+
+  useEffect(() => {
+    if (publicPhotos.length === 0) return;
+    if (!selectedCoverUrl || !publicPhotos.some((p) => p.url === selectedCoverUrl)) {
+      setSelectedCoverUrl(publicPhotos[0].url);
+    }
+  }, [publicPhotos, selectedCoverUrl]);
 
   const activeCoverUrl = selectedCoverUrl || publicPhotos[0]?.url || selectedVehicle?.imageUrl || '';
   const carouselSlideCount = Math.min(10, Math.max(1, publicPhotos.length));
   const formatDimensionsLabel = igFormat === 'stories_1920' ? '1080×1920' : '1080×1080';
   const formatNameLabel = igFormat === 'stories_1920' ? 'Stories' : 'Carrossel';
+
+  useEffect(() => {
+    if (!selectedVehicle) return;
+    setStatusFeedback(null);
+    userPickedStatusPhotoForIdRef.current = null;
+    const lateral = pickLateralVehiclePhoto(selectedVehicle);
+    setStatusPhotoUrl(lateral?.url || selectedVehicle.imageUrl || '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedVehicle?.id]);
+
+  useEffect(() => {
+    if (!selectedVehicle) return;
+    if (userPickedStatusPhotoForIdRef.current === selectedVehicle.id) return;
+    const lateral = pickLateralVehiclePhoto(selectedVehicle);
+    if (lateral?.url && lateral.url !== statusPhotoUrl) {
+      setStatusPhotoUrl(lateral.url);
+    }
+  }, [selectedVehicle, publicPhotos.length, statusPhotoUrl]);
+
+  const activeStatusPhotoUrl =
+    statusPhotoUrl ||
+    (selectedVehicle ? pickLateralVehiclePhoto(selectedVehicle)?.url : '') ||
+    activeCoverUrl;
+
+  // Pre-build single 1080x1920 Status image for instant 1-tap share on WhatsApp Status / Instagram Stories
+  useEffect(() => {
+    if (!selectedVehicle || !activeStatusPhotoUrl) return;
+    if (channel !== 'whatsapp_status' && channel !== 'instagram') return;
+
+    let cancelled = false;
+    setIsBuildingStatus(true);
+
+    buildStatusLateralImageFile({
+      vehicle: selectedVehicle,
+      profile,
+      photoUrl: activeStatusPhotoUrl,
+    })
+      .then(({ file, dataUrl }) => {
+        if (cancelled) return;
+        setStatusReadyFile(file);
+        setStatusPreviewUrl(dataUrl);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setStatusReadyFile(null);
+      })
+      .finally(() => {
+        if (!cancelled) setIsBuildingStatus(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    selectedVehicle,
+    activeStatusPhotoUrl,
+    channel,
+    profile.brandName,
+    profile.whatsappNumber,
+    profile.city,
+  ]);
 
   // Pre-build Instagram JPEG File(s) & preview so 1-click native share runs synchronously inside tap gesture
   useEffect(() => {
@@ -210,6 +379,8 @@ export function BrokerAdStudio({
         includeFinancingHook,
         includeCardDownPayment,
         includeZeroDownOption,
+        completeness: completenessMode,
+        includeVehicleLink,
       })
     : { title: '', body: '' };
 
@@ -221,6 +392,8 @@ export function BrokerAdStudio({
     includeFinancingHook,
     includeCardDownPayment,
     includeZeroDownOption,
+    completenessMode,
+    includeVehicleLink,
     profile.brandName,
     profile.brokerName,
     profile.whatsappNumber,
@@ -242,13 +415,42 @@ export function BrokerAdStudio({
     setIgFeedback(null);
 
     try {
+      let effectiveVehicle = selectedVehicle;
+      if (
+        onEnsureVehiclePhotos &&
+        !effectiveVehicle.cloudGalleryLoaded &&
+        (effectiveVehicle.hasCloudGallery || (effectiveVehicle.photos?.length ?? 0) <= 1)
+      ) {
+        const hydrated = await onEnsureVehiclePhotos(effectiveVehicle.id);
+        if (hydrated && typeof hydrated === 'object' && 'id' in hydrated) {
+          effectiveVehicle = hydrated as Vehicle;
+        }
+      }
+
+      const effectivePhotos = getPublicVehiclePhotos(effectiveVehicle);
+      const userExplicitSingle =
+        userPickedIgModeForIdRef.current === effectiveVehicle.id && igMode === 'single';
+      const targetMode: 'single' | 'carousel' =
+        !userExplicitSingle && effectivePhotos.length > 1 ? 'carousel' : igMode;
+      const effectiveCover =
+        effectivePhotos.some((p) => p.url === activeCoverUrl)
+          ? activeCoverUrl
+          : effectivePhotos[0]?.url || effectiveVehicle.imageUrl || activeCoverUrl;
+
       let files = igReadyFiles;
-      if (files.length === 0) {
+      const needsRebuild =
+        files.length === 0 ||
+        (targetMode === 'carousel' && effectivePhotos.length > 1 && files.length <= 1);
+
+      if (needsRebuild) {
+        if (targetMode !== igMode) {
+          setIgMode(targetMode);
+        }
         const built = await buildInstagramPostFiles({
-          vehicle: selectedVehicle,
+          vehicle: effectiveVehicle,
           profile,
-          coverPhotoUrl: activeCoverUrl,
-          mode: igMode,
+          coverPhotoUrl: effectiveCover,
+          mode: targetMode,
           format: igFormat,
           maxCarouselSlides: 10,
           onProgress: (done, total) => setBuildProgress({ done, total }),
@@ -261,7 +463,7 @@ export function BrokerAdStudio({
       const result = await shareOrDownloadInstagramFiles({
         files,
         caption: customText,
-        title: `${selectedVehicle.brand} ${selectedVehicle.model} ${selectedVehicle.year}`,
+        title: `${effectiveVehicle.brand} ${effectiveVehicle.model} ${effectiveVehicle.year}`,
       });
 
       if (result.mode === 'shared') {
@@ -305,16 +507,42 @@ export function BrokerAdStudio({
     setIgFeedback(null);
 
     try {
-      const targetMode: 'single' | 'carousel' = publicPhotos.length > 1 ? 'carousel' : 'single';
+      const pickedDir = await tryPickDesktopDirectory();
+      if (pickedDir.cancelled) {
+        setIgFeedback({
+          tone: 'info',
+          message: 'Download cancelado: selecione uma pasta no computador para salvar as imagens do veículo.',
+        });
+        return;
+      }
+
+      let effectiveVehicle = selectedVehicle;
+      if (
+        onEnsureVehiclePhotos &&
+        !effectiveVehicle.cloudGalleryLoaded &&
+        (effectiveVehicle.hasCloudGallery || (effectiveVehicle.photos?.length ?? 0) <= 1)
+      ) {
+        const hydrated = await onEnsureVehiclePhotos(effectiveVehicle.id);
+        if (hydrated && typeof hydrated === 'object' && 'id' in hydrated) {
+          effectiveVehicle = hydrated as Vehicle;
+        }
+      }
+      const effectivePhotos = getPublicVehiclePhotos(effectiveVehicle);
+      const effectiveCoverUrl = effectivePhotos[0]?.url || activeCoverUrl;
+      const targetMode: 'single' | 'carousel' = effectivePhotos.length > 1 ? 'carousel' : 'single';
       let files: File[];
 
-      if (igMode === targetMode && igReadyFiles.length > 0) {
+      if (
+        igMode === targetMode &&
+        igReadyFiles.length > 0 &&
+        igReadyFiles.length >= Math.min(10, effectivePhotos.length)
+      ) {
         files = igReadyFiles;
       } else {
         const built = await buildInstagramPostFiles({
-          vehicle: selectedVehicle,
+          vehicle: effectiveVehicle,
           profile,
-          coverPhotoUrl: activeCoverUrl,
+          coverPhotoUrl: effectiveCoverUrl,
           mode: targetMode,
           format: igFormat,
           maxCarouselSlides: 10,
@@ -328,14 +556,24 @@ export function BrokerAdStudio({
       }
 
       await copyTextSafely(customText);
-      triggerFilesDownload(files);
+      const saved = await saveInstagramFilesToVehicleFolder({
+        files,
+        vehicle: effectiveVehicle,
+        format: igFormat,
+        caption: customText,
+        directoryHandle: pickedDir.handle,
+      });
 
       setIgFeedback({
         tone: 'success',
         message:
-          files.length > 1
-            ? `Todas as ${files.length} imagens na versão ${formatNameLabel} (${formatDimensionsLabel}) foram baixadas e a legenda foi copiada!`
-            : `Imagem ${formatNameLabel} (${formatDimensionsLabel}) baixada e legenda copiada!`,
+          saved.mode === 'directory'
+            ? `Pasta "${saved.folderName}" criada no seu computador com ${saved.fileCount} imagem(ns) e legenda!`
+            : saved.mode === 'zip'
+              ? `Arquivo "${saved.folderName}.zip" baixado com a pasta "${saved.folderName}" (${saved.fileCount} imagem(ns) + legenda) para não misturar os veículos!`
+              : files.length > 1
+                ? `Todas as ${files.length} imagens na versão ${formatNameLabel} (${formatDimensionsLabel}) foram baixadas e a legenda foi copiada!`
+                : `Imagem ${formatNameLabel} (${formatDimensionsLabel}) baixada e legenda copiada!`,
         showWebLinks: true,
       });
     } catch {
@@ -363,20 +601,40 @@ export function BrokerAdStudio({
     setIgFeedback(null);
 
     try {
+      let effectiveVehicle = selectedVehicle;
+      if (
+        onEnsureVehiclePhotos &&
+        !effectiveVehicle.cloudGalleryLoaded &&
+        (effectiveVehicle.hasCloudGallery || (effectiveVehicle.photos?.length ?? 0) <= 1)
+      ) {
+        const hydrated = await onEnsureVehiclePhotos(effectiveVehicle.id);
+        if (hydrated && typeof hydrated === 'object' && 'id' in hydrated) {
+          effectiveVehicle = hydrated as Vehicle;
+        }
+      }
+
+      const effectivePhotos = getPublicVehiclePhotos(effectiveVehicle);
+      const userExplicitSingle =
+        userPickedIgModeForIdRef.current === effectiveVehicle.id && igMode === 'single';
       const targetMode: 'single' | 'carousel' =
-        publicPhotos.length > 1 && (igMode === 'carousel' || igFormat === 'carousel_1080')
-          ? 'carousel'
-          : 'single';
+        !userExplicitSingle && effectivePhotos.length > 1 ? 'carousel' : igMode;
       const postType = igFormat === 'stories_1920' ? 'story' : 'feed';
 
       let files =
-        igMode === targetMode && igReadyFiles.length > 0 ? igReadyFiles : [];
+        igMode === targetMode &&
+        igReadyFiles.length > 0 &&
+        !(targetMode === 'carousel' && effectivePhotos.length > 1 && igReadyFiles.length <= 1)
+          ? igReadyFiles
+          : [];
 
       if (files.length === 0) {
         const built = await buildInstagramPostFiles({
-          vehicle: selectedVehicle,
+          vehicle: effectiveVehicle,
           profile,
-          coverPhotoUrl: activeCoverUrl,
+          coverPhotoUrl:
+            effectivePhotos.some((p) => p.url === activeCoverUrl)
+              ? activeCoverUrl
+              : effectivePhotos[0]?.url || activeCoverUrl,
           mode: targetMode,
           format: igFormat,
           maxCarouselSlides: 10,
@@ -426,6 +684,151 @@ export function BrokerAdStudio({
     await handleSendToInstagram();
   };
 
+  const handleShareStatusCard = async (mode: 'share' | 'download') => {
+    if (!selectedVehicle) return;
+    setIsSharingStatus(true);
+    setStatusFeedback(null);
+    if (channel === 'instagram') setIgFeedback(null);
+
+    try {
+      let effectiveVehicle = selectedVehicle;
+      if (
+        onEnsureVehiclePhotos &&
+        !effectiveVehicle.cloudGalleryLoaded &&
+        (effectiveVehicle.hasCloudGallery || (effectiveVehicle.photos?.length ?? 0) <= 1)
+      ) {
+        const hydrated = await onEnsureVehiclePhotos(effectiveVehicle.id);
+        if (hydrated && typeof hydrated === 'object' && 'id' in hydrated) {
+          effectiveVehicle = hydrated as Vehicle;
+        }
+      }
+
+      const preferredUrl =
+        userPickedStatusPhotoForIdRef.current === effectiveVehicle.id && statusPhotoUrl
+          ? statusPhotoUrl
+          : pickLateralVehiclePhoto(effectiveVehicle)?.url || activeStatusPhotoUrl;
+
+      let file = statusReadyFile;
+      if (!file) {
+        const built = await buildStatusLateralImageFile({
+          vehicle: effectiveVehicle,
+          profile,
+          photoUrl: preferredUrl,
+        });
+        file = built.file;
+        setStatusReadyFile(built.file);
+        setStatusPreviewUrl(built.dataUrl);
+      }
+
+      const caption = `${effectiveVehicle.brand} ${effectiveVehicle.model} ${effectiveVehicle.year} — ${formatListingPrice(calculateListingPrice(effectiveVehicle))}\nWhatsApp: ${profile.whatsappNumber}`;
+
+      if (mode === 'download') {
+        await copyTextSafely(caption);
+        triggerBlobDownload(file, file.name);
+        const msg = 'Imagem Status (1080×1920) com foto lateral, valor e seu WhatsApp baixada!';
+        setStatusFeedback({ tone: 'success', message: msg });
+        if (channel === 'instagram') setIgFeedback({ tone: 'success', message: msg });
+        return;
+      }
+
+      const res = await shareOrDownloadInstagramFiles({
+        files: [file],
+        caption,
+        title: `${effectiveVehicle.brand} ${effectiveVehicle.model} ${effectiveVehicle.year}`,
+      });
+
+      if (res.mode === 'shared') {
+        const msg = 'Imagem Status pronta! Escolha WhatsApp Status ou Instagram Stories para publicar agora.';
+        setStatusFeedback({ tone: 'success', message: msg });
+        if (channel === 'instagram') setIgFeedback({ tone: 'success', message: msg });
+      } else if (res.mode === 'needs_tap') {
+        const msg = 'Arte Status (1080×1920) pronta! Toque mais uma vez para abrir o WhatsApp ou Instagram.';
+        setStatusFeedback({ tone: 'info', message: msg });
+        if (channel === 'instagram') setIgFeedback({ tone: 'info', message: msg });
+      } else if (res.mode === 'downloaded') {
+        const msg = 'Imagem Status (1080×1920) com foto lateral baixada! Poste direto no WhatsApp Status ou Stories.';
+        setStatusFeedback({ tone: 'success', message: msg });
+        if (channel === 'instagram') setIgFeedback({ tone: 'success', message: msg });
+      }
+    } catch {
+      const msg = 'Não foi possível gerar a imagem de Status agora. Tente novamente.';
+      setStatusFeedback({ tone: 'error', message: msg });
+      if (channel === 'instagram') setIgFeedback({ tone: 'error', message: msg });
+    } finally {
+      setIsSharingStatus(false);
+    }
+  };
+
+  const handleDownloadMarketplacePack = async () => {
+    if (!selectedVehicle) return;
+    setIsDownloadingMarketplace(true);
+    setMarketplaceFeedback(null);
+
+    try {
+      const pickedDir = await tryPickDesktopDirectory();
+      if (pickedDir.cancelled) {
+        setMarketplaceFeedback({
+          tone: 'info',
+          message: 'Download cancelado: selecione uma pasta para salvar as fotos do Marketplace.',
+        });
+        return;
+      }
+
+      let effectiveVehicle = selectedVehicle;
+      if (
+        onEnsureVehiclePhotos &&
+        !effectiveVehicle.cloudGalleryLoaded &&
+        (effectiveVehicle.hasCloudGallery || (effectiveVehicle.photos?.length ?? 0) <= 1)
+      ) {
+        const hydrated = await onEnsureVehiclePhotos(effectiveVehicle.id);
+        if (hydrated && typeof hydrated === 'object' && 'id' in hydrated) {
+          effectiveVehicle = hydrated as Vehicle;
+        }
+      }
+
+      const files = await buildCleanMarketplacePhotoFiles({
+        vehicle: effectiveVehicle,
+        maxPhotos: 10,
+      });
+      if (files.length === 0) {
+        setMarketplaceFeedback({
+          tone: 'error',
+          message: 'Não há fotos disponíveis para baixar deste veículo.',
+        });
+        return;
+      }
+
+      const fullPackText = `TÍTULO:\n${generated.title}\n\nDESCRIÇÃO:\n${customText}`;
+      await copyTextSafely(customText);
+
+      const saved = await saveInstagramFilesToVehicleFolder({
+        files,
+        vehicle: effectiveVehicle,
+        format: 'marketplace',
+        caption: fullPackText,
+        captionFileName: 'anuncio-marketplace.txt',
+        directoryHandle: pickedDir.handle,
+      });
+
+      setMarketplaceFeedback({
+        tone: 'success',
+        message:
+          saved.mode === 'directory'
+            ? `Pasta "${saved.folderName}" criada com ${saved.fileCount} fotos limpas e descrição copiada!`
+            : saved.mode === 'zip'
+              ? `ZIP "${saved.folderName}.zip" baixado com ${saved.fileCount} fotos limpas + descrição copiada!`
+              : `${saved.fileCount} fotos limpas baixadas e descrição curta copiada! Agora abra o Marketplace para colar.`,
+      });
+    } catch {
+      setMarketplaceFeedback({
+        tone: 'error',
+        message: 'Não foi possível preparar as fotos do Marketplace agora. Tente novamente.',
+      });
+    } finally {
+      setIsDownloadingMarketplace(false);
+    }
+  };
+
   if (!selectedVehicle) {
     return (
       <div className="bg-white border border-slate-200 rounded-xl p-10 text-center">
@@ -473,17 +876,56 @@ export function BrokerAdStudio({
           )}
         </div>
 
-        <div>
-          <label htmlFor="ad-vehicle" className="block text-xs font-semibold text-slate-700 mb-1.5">
-            Veículo do estoque
-          </label>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="ad-vehicle" className="block text-xs font-semibold text-slate-700">
+              Veículo do estoque ({vehicles.length})
+            </label>
+            {filteredVehicles.length > 1 && selectedVehicle && (
+              <div className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => stepVehicle(-1)}
+                  title="Veículo anterior"
+                  className="inline-flex items-center gap-0.5 px-2 py-1 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors cursor-pointer"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  Ant.
+                </button>
+                <span className="text-[11px] font-mono tabular-nums text-slate-500 px-1">
+                  {currentFilteredIndex >= 0 ? currentFilteredIndex + 1 : 1}/{filteredVehicles.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => stepVehicle(1)}
+                  title="Próximo veículo"
+                  className="inline-flex items-center gap-0.5 px-2 py-1 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors cursor-pointer"
+                >
+                  Próx.
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+          {vehicles.length > 8 && (
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={vehicleSearch}
+                onChange={(e) => setVehicleSearch(e.target.value)}
+                placeholder="Buscar rápido (ex: Onix, Corolla, 2021)..."
+                className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700 focus:bg-white"
+              />
+            </div>
+          )}
           <select
             id="ad-vehicle"
             value={selectedVehicle.id}
             onChange={(e) => setSelectedVehicleId(e.target.value)}
             className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
           >
-            {vehicles.map((v) => (
+            {(filteredVehicles.length > 0 ? filteredVehicles : vehicles).map((v) => (
               <option key={v.id} value={v.id}>
                 {v.brand} {v.model} {v.year} — {formatListingPrice(calculateListingPrice(v))}
               </option>
@@ -524,7 +966,12 @@ export function BrokerAdStudio({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setChannel(item.id)}
+                onClick={() => {
+                  setChannel(item.id);
+                  if (!userToggledLinkRef.current) {
+                    setIncludeVehicleLink(item.id === 'whatsapp_grupo');
+                  }
+                }}
                 className={`min-h-[42px] px-3 py-2 text-xs font-semibold rounded-lg border text-left transition-colors cursor-pointer flex items-center gap-1.5 ${
                   channel === item.id
                     ? 'bg-slate-950 text-white border-slate-950'
@@ -538,7 +985,40 @@ export function BrokerAdStudio({
           </div>
         </div>
 
-        {/* Compliant Financing Hooks (No Fake Fixed Installments) */}
+        {channel === 'marketplace' && (
+          <div className="pt-1 space-y-2">
+            <p className="text-xs font-semibold text-slate-700">
+              Equipamento do veículo no título limpo
+            </p>
+            <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200">
+              {(
+                [
+                  {
+                    id: 'auto',
+                    label: `Auto (${inferVehicleCompleteness(selectedVehicle) === 'completo' ? 'Completo' : 'Básico'})`,
+                  },
+                  { id: 'completo', label: 'Completo' },
+                  { id: 'basico', label: 'Básico' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setCompletenessMode(opt.id)}
+                  className={`px-2 py-1.5 text-[11px] font-bold rounded-lg transition-colors cursor-pointer truncate ${
+                    completenessMode === opt.id
+                      ? 'bg-slate-950 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-950'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Compliant Financing Hooks & Optional Direct Link */}
         <div className="pt-2 space-y-3">
           <p className="text-xs font-semibold text-slate-700">
             Argumentos de financiamento no anúncio
@@ -575,6 +1055,28 @@ export function BrokerAdStudio({
               </label>
             </div>
           )}
+
+          {(channel === 'marketplace' || channel === 'whatsapp_grupo') && (
+            <div className="pt-1 space-y-1.5">
+              <label className="flex items-start gap-2.5 text-xs text-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeVehicleLink}
+                  onChange={(e) => {
+                    userToggledLinkRef.current = true;
+                    setIncludeVehicleLink(e.target.checked);
+                  }}
+                  className="mt-0.5 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                />
+                <span>Incluir link direto do veículo na descrição</span>
+              </label>
+              <p className="text-[11px] text-slate-500 pl-6 leading-relaxed">
+                {channel === 'marketplace'
+                  ? 'Atenção: no Facebook Marketplace links na descrição não ficam clicáveis (viram texto comum). No WhatsApp o link abre com 1 toque.'
+                  : 'No WhatsApp o link fica clicável e abre direto a página do carro com todas as fotos e simulação.'}
+              </p>
+            </div>
+          )}
         </div>
 
         <p className="text-xs text-slate-600 pt-3 border-t border-slate-200 leading-relaxed">
@@ -582,8 +1084,132 @@ export function BrokerAdStudio({
         </p>
       </div>
 
-      {/* Right: Instagram 1-Click Visual Card + Editable Copy */}
+      {/* Right: Channel Quick Action Card + Editable Copy */}
       <div className="lg:col-span-7 space-y-6">
+        {channel === 'marketplace' && (
+          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Store className="w-4 h-4 text-blue-700" />
+                <h3 className="font-display text-base font-bold text-slate-950">
+                  Atalho rápido — Facebook Marketplace
+                </h3>
+              </div>
+              {filteredVehicles.length > 1 && (
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => stepVehicle(-1)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    Anterior
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stepVehicle(1)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-white bg-slate-950 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                  >
+                    Próximo veículo
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Quick-reference fields for Facebook Marketplace dropdowns */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+              <div>
+                <p className="text-[11px] text-slate-500">Marca / Modelo</p>
+                <p className="font-semibold text-slate-900 truncate">
+                  {selectedVehicle.brand} {selectedVehicle.model}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-slate-500">Ano / Km</p>
+                <p className="font-mono tabular-nums font-semibold text-slate-900">
+                  {selectedVehicle.year} · {formatMileage(selectedVehicle.mileage)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-slate-500">Câmbio / Comb.</p>
+                <p className="font-semibold text-slate-900 truncate">
+                  {selectedVehicle.transmission} · {selectedVehicle.fuel}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-slate-500">Cor / Preço</p>
+                <p className="font-semibold text-blue-700 truncate">
+                  {selectedVehicle.color || 'Padrão'} · {formatListingPrice(listingPrice)}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadMarketplacePack}
+                disabled={isDownloadingMarketplace}
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
+              >
+                {isDownloadingMarketplace ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    Preparando fotos...
+                  </>
+                ) : (
+                  <>
+                    <Download className="w-3.5 h-3.5 shrink-0" />
+                    1. Baixar fotos + copiar
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleCopy(generated.title, 'title')}
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-xl transition-colors cursor-pointer"
+              >
+                {copiedField === 'title' ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    Título copiado!
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5 shrink-0" />
+                    2. Copiar título
+                  </>
+                )}
+              </button>
+
+              <a
+                href="https://www.facebook.com/marketplace/create/vehicle"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl transition-colors"
+              >
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                3. Abrir Marketplace
+              </a>
+            </div>
+
+            {marketplaceFeedback && (
+              <p
+                className={`p-3 rounded-lg text-xs leading-relaxed border ${
+                  marketplaceFeedback.tone === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : marketplaceFeedback.tone === 'error'
+                      ? 'bg-red-50 border-red-200 text-red-900'
+                      : 'bg-blue-50 border-blue-200 text-blue-900'
+                }`}
+              >
+                {marketplaceFeedback.message}
+              </p>
+            )}
+          </div>
+        )}
+
         {channel === 'instagram' && (
           <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-5">
             <div className="space-y-3">
@@ -641,7 +1267,10 @@ export function BrokerAdStudio({
                   <div className="grid grid-cols-2 sm:inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200">
                     <button
                       type="button"
-                      onClick={() => setIgMode('single')}
+                      onClick={() => {
+                        userPickedIgModeForIdRef.current = selectedVehicle?.id || null;
+                        setIgMode('single');
+                      }}
                       className={`px-3 py-2 sm:py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                         igMode === 'single'
                           ? 'bg-white text-slate-950 shadow-xs'
@@ -652,7 +1281,10 @@ export function BrokerAdStudio({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setIgMode('carousel')}
+                      onClick={() => {
+                        userPickedIgModeForIdRef.current = selectedVehicle?.id || null;
+                        setIgMode('carousel');
+                      }}
                       className={`inline-flex items-center justify-center gap-1 px-3 py-2 sm:py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                         igMode === 'carousel'
                           ? 'bg-white text-slate-950 shadow-xs'
@@ -750,7 +1382,11 @@ export function BrokerAdStudio({
                         ) : (
                           <Instagram className="w-4 h-4" />
                         )}
-                        Subir direto para o Instagram ({formatNameLabel})
+                        Subir direto para o Instagram ({formatNameLabel}
+                        {igMode === 'carousel' && carouselSlideCount > 1
+                          ? ` · ${carouselSlideCount} fotos`
+                          : ''}
+                        )
                       </>
                     )}
                   </button>
@@ -779,6 +1415,25 @@ export function BrokerAdStudio({
                     )}
                   </button>
 
+                  <button
+                    type="button"
+                    onClick={() => handleShareStatusCard('share')}
+                    disabled={isSharingStatus || isBuildingStatus || isDownloadingAll || isSharingIg || isPublishingApi}
+                    className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-bold text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
+                  >
+                    {isSharingStatus ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        Preparando Status...
+                      </>
+                    ) : (
+                      <>
+                        <MessageCircle className="w-3.5 h-3.5 text-emerald-700" />
+                        1 Foto Status Whats / Insta (Lateral · 1080×1920)
+                      </>
+                    )}
+                  </button>
+
                   {igApiStatus?.configured && (
                     <button
                       type="button"
@@ -792,8 +1447,8 @@ export function BrokerAdStudio({
                   )}
 
                   {!igApiStatus?.configured && igMode === 'carousel' && carouselSlideCount > 1 && (
-                    <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 leading-relaxed">
-                      <strong>Dica no celular:</strong> para enviar 1 imagem direto para o app do Instagram selecione <strong>1 Foto (Capa)</strong>, ou toque em <strong>Baixar todas as imagens</strong> para subir o carrossel completo.
+                    <p className="text-[11px] text-emerald-950 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 leading-relaxed">
+                      <strong>Envio completo ativo:</strong> serão enviadas todas as <strong>{carouselSlideCount} fotos</strong> do veículo com legenda copiada automaticamente.
                     </p>
                   )}
 
@@ -963,6 +1618,129 @@ export function BrokerAdStudio({
                         </li>
                       </ol>
                     )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {channel === 'whatsapp_status' && (
+          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-5">
+            <div>
+              <div className="flex items-center gap-2">
+                <MessageCircle className="w-4 h-4 text-emerald-700" />
+                <h3 className="font-display text-base font-bold text-slate-950">
+                  Arte pronta para Status (WhatsApp / Instagram · 1080×1920)
+                </h3>
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                Seleciona automaticamente 1 foto lateral com nome do carro, modelo, ano, valor e seu WhatsApp ({profile.whatsappNumber}).
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+              <div className="md:col-span-5">
+                <div className="relative w-full mx-auto rounded-xl overflow-hidden bg-slate-950 border border-slate-200 shadow-sm aspect-[9/16] max-w-[250px]">
+                  {statusPreviewUrl ? (
+                    <img
+                      src={statusPreviewUrl}
+                      alt={`Status 1080×1920 — ${selectedVehicle.brand} ${selectedVehicle.model}`}
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-slate-400 text-xs">
+                      <Loader2 className="w-5 h-5 animate-spin text-emerald-500" />
+                      <span>Montando Status 1080×1920...</span>
+                    </div>
+                  )}
+                  {isBuildingStatus && statusPreviewUrl && (
+                    <div className="absolute inset-0 bg-slate-950/45 flex items-center justify-center">
+                      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-950/90 text-white text-xs font-semibold">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                        Atualizando...
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="md:col-span-7 space-y-3">
+                <button
+                  type="button"
+                  onClick={() => handleShareStatusCard('share')}
+                  disabled={isSharingStatus || isBuildingStatus}
+                  className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-xl shadow-sm transition-colors cursor-pointer"
+                >
+                  {isSharingStatus ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Preparando Status...
+                    </>
+                  ) : (
+                    <>
+                      <MessageCircle className="w-4 h-4" />
+                      Enviar p/ Status (WhatsApp / Insta)
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleShareStatusCard('download')}
+                  disabled={isSharingStatus || isBuildingStatus}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-slate-950 bg-slate-100 hover:bg-slate-200 border border-slate-300 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  Baixar imagem Status (1080×1920)
+                </button>
+
+                {statusFeedback && (
+                  <p
+                    className={`p-3 rounded-lg text-xs leading-relaxed border ${
+                      statusFeedback.tone === 'success'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : statusFeedback.tone === 'error'
+                          ? 'bg-red-50 border-red-200 text-red-900'
+                          : 'bg-blue-50 border-blue-200 text-blue-900'
+                    }`}
+                  >
+                    {statusFeedback.message}
+                  </p>
+                )}
+
+                {publicPhotos.length > 1 && (
+                  <div className="pt-3 border-t border-slate-200 space-y-2">
+                    <p className="text-xs font-semibold text-slate-700">
+                      Foto usada no Status (selecionada automaticamente pela lateral — toque para trocar)
+                    </p>
+                    <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
+                      {publicPhotos.slice(0, 10).map((photo, idx) => {
+                        const isSelected = photo.url === activeStatusPhotoUrl;
+                        return (
+                          <button
+                            key={`${photo.url}-status-${idx}`}
+                            type="button"
+                            onClick={() => {
+                              userPickedStatusPhotoForIdRef.current = selectedVehicle.id;
+                              setStatusPhotoUrl(photo.url);
+                            }}
+                            title={`Usar foto: ${photo.label}`}
+                            className={`relative aspect-video rounded-md overflow-hidden border-2 bg-slate-900 transition-all cursor-pointer ${
+                              isSelected
+                                ? 'border-emerald-600 ring-2 ring-emerald-200'
+                                : 'border-slate-200 hover:border-slate-400 opacity-80 hover:opacity-100'
+                            }`}
+                          >
+                            <img
+                              src={photo.url}
+                              alt={photo.label}
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </div>

@@ -222,9 +222,29 @@ async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
 
 async function compressPhotosWithinBudget(
   rawSources: Array<{ blob?: Blob; url?: string; label: string }>,
-  _totalVehicleCount: number
+  _totalVehicleCount: number,
+  fastJsonBackup = false
 ): Promise<VehiclePhoto[]> {
   if (rawSources.length === 0) return [];
+
+  // Fast path for pre-exported JSON backups: avoid decoding 500+ base64 images on mobile RAM
+  if (fastJsonBackup) {
+    const quickPhotos: VehiclePhoto[] = [];
+    for (let i = 0; i < rawSources.length; i++) {
+      const src = rawSources[i];
+      if (!src.url) continue;
+      if (src.url.startsWith('data:image/') && src.url.length <= 650_000) {
+        quickPhotos.push({
+          slotId: i === 0 ? 'capa-importada' : `foto-${String(i + 1).padStart(2, '0')}`,
+          label: src.label || (i === 0 ? 'Foto Principal (Capa)' : `Foto ${i + 1}`),
+          dataUrl: src.url,
+        });
+      }
+    }
+    if (quickPhotos.length > 0 && quickPhotos.length === rawSources.length) {
+      return quickPhotos;
+    }
+  }
 
   // Keep crisp HD resolution (1440px, 88% JPEG quality) for showcase & zoom modal
   let maxDim = 1440;
@@ -246,12 +266,17 @@ async function compressPhotosWithinBudget(
         }
       } else if (src.url) {
         if (src.url.startsWith('data:image/')) {
-          try {
-            const blob = await dataUrlToBlob(src.url);
-            const dataUrl = await compressBlobToJpegDataUrl(blob, dim, q);
-            photos.push({ slotId, label, dataUrl });
-          } catch {
+          // Already compact JPEG dataUrl: keep directly when <= 380 KB
+          if (src.url.startsWith('data:image/jpeg') && src.url.length <= 380_000) {
             photos.push({ slotId, label, dataUrl: src.url });
+          } else {
+            try {
+              const blob = await dataUrlToBlob(src.url);
+              const dataUrl = await compressBlobToJpegDataUrl(blob, dim, q);
+              photos.push({ slotId, label, dataUrl });
+            } catch {
+              photos.push({ slotId, label, dataUrl: src.url });
+            }
           }
         } else {
           photos.push({ slotId, label, dataUrl: src.url });
@@ -292,7 +317,7 @@ async function applyDanielPlateStampToPhotos(
 
   const dataIndices: number[] = [];
   photos.forEach((photo, idx) => {
-    if (photo.dataUrl.startsWith('data:image/')) {
+    if (typeof photo?.dataUrl === 'string' && photo.dataUrl.startsWith('data:image/')) {
       dataIndices.push(idx);
     }
   });
@@ -464,6 +489,37 @@ function extractVehicleList(payload: unknown): {
   );
 }
 
+async function detectStockFileType(file: File): Promise<'zip' | 'json' | 'unknown'> {
+  const lowerName = (file.name || '').toLowerCase().trim();
+  const mime = (file.type || '').toLowerCase();
+
+  // Inspect header bytes first so files renamed/stripped by WhatsApp/iOS/Android always work
+  try {
+    const headBytes = new Uint8Array(await file.slice(0, 64).arrayBuffer());
+    if (headBytes.length >= 2 && headBytes[0] === 0x50 && headBytes[1] === 0x4b) {
+      return 'zip';
+    }
+    const headText = new TextDecoder('utf-8', { fatal: false }).decode(headBytes).replace(/^\uFEFF/, '').trimStart();
+    if (headText.startsWith('{') || headText.startsWith('[')) {
+      return 'json';
+    }
+  } catch {
+    // Fallback to filename/MIME below
+  }
+
+  if (
+    lowerName.endsWith('.zip') ||
+    mime === 'application/zip' ||
+    mime === 'application/x-zip-compressed'
+  ) {
+    return 'zip';
+  }
+  if (lowerName.endsWith('.json') || mime === 'application/json' || mime === 'text/json') {
+    return 'json';
+  }
+  return 'unknown';
+}
+
 export async function parseCleanDealerStockFile(params: {
   file: File;
   existingIds: Set<string>;
@@ -472,16 +528,11 @@ export async function parseCleanDealerStockFile(params: {
   onProgress?: (progress: StockImportProgress) => void;
 }): Promise<StockImportResult> {
   const { file, existingIds, profile, includeExistingForPhotoRefresh = false, onProgress } = params;
-  const lowerName = file.name.toLowerCase();
-  const isZip =
-    lowerName.endsWith('.zip') ||
-    file.type === 'application/zip' ||
-    file.type === 'application/x-zip-compressed';
-  const isJson = lowerName.endsWith('.json') || file.type === 'application/json';
-
-  if (!isZip && !isJson) {
-    throw new Error('Selecione um arquivo .zip (pacote completo) ou .json.');
+  const detectedType = await detectStockFileType(file);
+  if (detectedType === 'unknown') {
+    throw new Error('Selecione um arquivo .zip (pacote completo) ou .json exportado do estoque.');
   }
+  const isZip = detectedType === 'zip';
 
   onProgress?.({ phase: 'reading', currentVehicle: 0, totalVehicles: 0 });
 
@@ -529,6 +580,7 @@ export async function parseCleanDealerStockFile(params: {
   }
 
   const { list, formatDetected } = extractVehicleList(parsedPayload);
+  const isBackupJson = !isZip && formatDetected.toLowerCase().startsWith('clean-dealer-stock');
   const seenBatchIds = new Set<string>(includeExistingForPhotoRefresh ? [] : existingIds);
 
   const importedVehicles: Vehicle[] = [];
@@ -538,6 +590,9 @@ export async function parseCleanDealerStockFile(params: {
   let hitPlateRateLimit = false;
 
   for (let i = 0; i < list.length; i++) {
+    if (i > 0 && i % 5 === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
     const raw = list[i];
     if (!raw || typeof raw !== 'object') {
       skippedInvalid += 1;
@@ -593,7 +648,7 @@ export async function parseCleanDealerStockFile(params: {
       }
     } else if (!zip) {
       // Support JSON-only import with inline photos array, data/https/asset photoPaths, or imageUrl
-      if (Array.isArray(raw.photos)) {
+      if (Array.isArray(raw.photos) && raw.photos.length > 0) {
         for (let pIdx = 0; pIdx < raw.photos.length; pIdx++) {
           const item = raw.photos[pIdx] as Record<string, unknown> | null;
           if (!item || typeof item !== 'object') continue;
@@ -605,7 +660,8 @@ export async function parseCleanDealerStockFile(params: {
             (pIdx === 0 ? 'Foto Principal (Capa)' : `Foto ${pIdx + 1}`);
           rawPhotoSources.push({ url, label });
         }
-      } else if (photoPaths.length > 0) {
+      }
+      if (rawPhotoSources.length === 0 && photoPaths.length > 0) {
         for (let pIdx = 0; pIdx < photoPaths.length; pIdx++) {
           const pathOrUrl = photoPaths[pIdx].trim();
           const label =
@@ -616,7 +672,8 @@ export async function parseCleanDealerStockFile(params: {
             missingPhotosCount += 1;
           }
         }
-      } else if (typeof raw.imageUrl === 'string' && isSafeImageReference(raw.imageUrl)) {
+      }
+      if (rawPhotoSources.length === 0 && typeof raw.imageUrl === 'string' && isSafeImageReference(raw.imageUrl)) {
         rawPhotoSources.push({
           url: raw.imageUrl.trim(),
           label: photoLabels[0] || 'Foto Principal (Capa)',
@@ -624,11 +681,15 @@ export async function parseCleanDealerStockFile(params: {
       }
     }
 
-    const compressedPhotos = await compressPhotosWithinBudget(rawPhotoSources, list.length);
+    const compressedPhotos = await compressPhotosWithinBudget(
+      rawPhotoSources,
+      list.length,
+      isBackupJson
+    );
     const stampOutcome = await applyDanielPlateStampToPhotos(
       compressedPhotos,
       profile.whatsappNumber,
-      hitPlateRateLimit
+      hitPlateRateLimit || isBackupJson
     );
     if (stampOutcome.rateLimited) {
       hitPlateRateLimit = true;

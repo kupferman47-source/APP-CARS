@@ -31,20 +31,19 @@ import { BrokerPanelView } from './components/BrokerPanelView';
 import { downloadBrokerVCard } from './utils/formatters';
 import {
   loadCloudVehicles,
+  loadVehicleGalleryFromCloud,
   saveVehiclesToCloudBatch,
   saveSingleVehicleToCloud,
+  updateVehicleMetadataInCloud,
   deleteVehicleFromCloud,
   subscribeToCloudVehicles,
   loadCloudLeads,
   saveLeadToCloud,
-  batchSaveLeadsToCloud,
-  subscribeToCloudLeads,
   loadCloudProspects,
   saveProspectToCloud,
-  batchSaveProspectsToCloud,
-  subscribeToCloudProspects,
   loadCloudProfile,
   saveProfileToCloud,
+  isFirestoreQuotaBlocked,
 } from './utils/firebaseSync';
 
 const STORAGE_KEYS = {
@@ -95,6 +94,87 @@ async function loadVehiclesFromIdb(): Promise<Vehicle[] | null> {
   return result;
 }
 
+function normalizeVehicle(v: Vehicle): Vehicle {
+  const photos = Array.isArray(v.photos)
+    ? v.photos.filter((p) => p && typeof p.dataUrl === 'string' && p.dataUrl.length > 0)
+    : [];
+  const imageUrl =
+    typeof v.imageUrl === 'string' && v.imageUrl.length > 0
+      ? v.imageUrl
+      : photos[0]?.dataUrl || '';
+  return {
+    ...v,
+    imageUrl,
+    photos,
+    highlights: Array.isArray(v.highlights) ? v.highlights : [],
+  };
+}
+
+function estimateVehiclesPayloadChars(list: Vehicle[]): number {
+  let total = 64;
+  for (const v of list) {
+    total += 700 + (typeof v.imageUrl === 'string' ? v.imageUrl.length : 0);
+    if (Array.isArray(v.photos)) {
+      for (const p of v.photos) {
+        total +=
+          160 +
+          (typeof p?.dataUrl === 'string' ? p.dataUrl.length : 0) +
+          (typeof p?.originalDataUrl === 'string' ? p.originalDataUrl.length : 0);
+      }
+    }
+    if (total > 3_200_000) return total;
+  }
+  return total;
+}
+
+function getVehiclePhotoRichnessScore(v: Vehicle): number {
+  const photos = Array.isArray(v.photos) ? v.photos : [];
+  let charSum = typeof v.imageUrl === 'string' ? v.imageUrl.length : 0;
+  for (const p of photos) {
+    charSum += typeof p?.dataUrl === 'string' ? p.dataUrl.length : 0;
+  }
+  return photos.length * 500_000 + charSum;
+}
+
+function mergeVehiclesPreservingGalleries(
+  incomingList: Vehicle[],
+  existingList: Vehicle[]
+): Vehicle[] {
+  const existingMap = new Map<string, Vehicle>();
+  for (const item of existingList) {
+    if (item?.id) existingMap.set(item.id, normalizeVehicle(item));
+  }
+
+  const mergedMap = new Map<string, Vehicle>();
+  for (const rawIncoming of incomingList) {
+    if (!rawIncoming?.id) continue;
+    const incoming = normalizeVehicle(rawIncoming);
+    const localMatch = existingMap.get(incoming.id);
+    if (
+      localMatch &&
+      (localMatch.cloudGalleryLoaded ||
+        getVehiclePhotoRichnessScore(localMatch) > getVehiclePhotoRichnessScore(incoming))
+    ) {
+      mergedMap.set(incoming.id, {
+        ...incoming,
+        photos: localMatch.photos,
+        imageUrl: localMatch.imageUrl || incoming.imageUrl,
+        cloudGalleryLoaded: localMatch.cloudGalleryLoaded ?? (localMatch.photos?.length ?? 0) > 1,
+      });
+    } else {
+      mergedMap.set(incoming.id, incoming);
+    }
+  }
+
+  for (const localItem of existingList) {
+    if (localItem?.id && !mergedMap.has(localItem.id)) {
+      mergedMap.set(localItem.id, normalizeVehicle(localItem));
+    }
+  }
+
+  return Array.from(mergedMap.values());
+}
+
 function loadFromStorage<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -113,7 +193,7 @@ export default function App() {
     loadFromStorage(STORAGE_KEYS.profile, INITIAL_BROKER_PROFILE)
   );
   const [vehicles, setVehicles] = useState<Vehicle[]>(() =>
-    loadFromStorage(STORAGE_KEYS.vehicles, INITIAL_VEHICLES)
+    loadFromStorage(STORAGE_KEYS.vehicles, INITIAL_VEHICLES).map(normalizeVehicle)
   );
   const [leads, setLeads] = useState<BuyerLead[]>(() =>
     loadFromStorage(STORAGE_KEYS.leads, INITIAL_LEADS)
@@ -130,6 +210,8 @@ export default function App() {
     }
   }, [profile]);
 
+  const vehiclesRef = useRef<Vehicle[]>(vehicles);
+  vehiclesRef.current = vehicles;
   const hasMutatedVehiclesRef = useRef(false);
   const isHydratingIdbRef = useRef<boolean>((() => {
     try {
@@ -138,30 +220,31 @@ export default function App() {
       return false;
     }
   })());
+  const loadingGalleriesRef = useRef<Map<string, Promise<Vehicle | null>>>(new Map());
+  const openedSharedVehicleRef = useRef(false);
 
-  useEffect(() => {
-    if (!isHydratingIdbRef.current) return;
-    loadVehiclesFromIdb()
-      .then((saved) => {
-        if (saved && saved.length > 0 && !hasMutatedVehiclesRef.current) {
-          setVehicles(saved);
-        }
-      })
-      .catch(() => {
-        // Keep initial vehicles if IDB unavailable
-      })
-      .finally(() => {
-        isHydratingIdbRef.current = false;
-      });
-  }, []);
+  const persistVehiclesLocally = (list: Vehicle[]) => {
+    // Avoid RangeError: Invalid string length when 100+ HD vehicles exceed JS/localStorage string limits
+    if (estimateVehiclesPayloadChars(list) > 3_200_000) {
+      saveVehiclesToIdb(list)
+        .then(() => {
+          try {
+            localStorage.removeItem(STORAGE_KEYS.vehicles);
+            localStorage.setItem(STORAGE_KEYS.vehicles, IDB_SENTINEL);
+          } catch {
+            // Ignore sentinel error
+          }
+        })
+        .catch(() => {
+          // Ignore IDB error
+        });
+      return;
+    }
 
-  useEffect(() => {
-    if (isHydratingIdbRef.current) return;
     try {
-      localStorage.setItem(STORAGE_KEYS.vehicles, JSON.stringify(vehicles));
+      localStorage.setItem(STORAGE_KEYS.vehicles, JSON.stringify(list));
     } catch {
-      // If payload exceeds localStorage quota (e.g., large ZIP import), persist in IndexedDB
-      saveVehiclesToIdb(vehicles)
+      saveVehiclesToIdb(list)
         .then(() => {
           try {
             localStorage.removeItem(STORAGE_KEYS.vehicles);
@@ -174,6 +257,11 @@ export default function App() {
           // Ignore storage quota errors
         });
     }
+  };
+
+  useEffect(() => {
+    if (isHydratingIdbRef.current) return;
+    persistVehiclesLocally(vehicles);
   }, [vehicles]);
 
   useEffect(() => {
@@ -194,95 +282,163 @@ export default function App() {
 
   // Cloud Firestore Sync across devices (Phone, Tablet, Desktop, Vercel)
   const isSyncingFromCloudRef = useRef(false);
+  const [pendingCloudSyncCount, setPendingCloudSyncCount] = useState(0);
 
   useEffect(() => {
-    // 1. Load Vehicles from Cloud
-    loadCloudVehicles().then((cloudVehicles) => {
+    let active = true;
+    let unsubVehicles: () => void = () => {};
+
+    async function bootstrapVehiclesSync() {
+      // 1. Hydrate IndexedDB FIRST so imported 100+ stocks are never lost before cloud merge
+      let localList = vehiclesRef.current.map(normalizeVehicle);
+      try {
+        const idbSaved = await loadVehiclesFromIdb();
+        if (idbSaved && idbSaved.length > 0 && !hasMutatedVehiclesRef.current) {
+          const normalizedIdb = idbSaved.map(normalizeVehicle);
+          if (isHydratingIdbRef.current || normalizedIdb.length > localList.length) {
+            localList = normalizedIdb;
+            if (active) {
+              setVehicles(localList);
+            }
+          }
+        }
+      } catch {
+        // Keep current vehicles if IDB unavailable
+      } finally {
+        isHydratingIdbRef.current = false;
+      }
+
+      // 2. Load Cloud Firestore vehicles once and merge cleanly
+      let cloudVehicles: Vehicle[] | null = null;
+      try {
+        cloudVehicles = await loadCloudVehicles();
+      } catch {
+        cloudVehicles = null;
+      }
+      if (!active) return;
+
+      const latestLocal = vehiclesRef.current.length > localList.length ? vehiclesRef.current : localList;
       if (cloudVehicles && cloudVehicles.length > 0) {
-        setVehicles((prev) => {
-          const map = new Map<string, Vehicle>();
-          for (const v of cloudVehicles) map.set(v.id, v);
-          for (const v of prev) {
-            if (!map.has(v.id)) {
-              map.set(v.id, v);
-            }
-          }
-          const merged = Array.from(map.values());
-          if (merged.length > cloudVehicles.length) {
-            saveVehiclesToCloudBatch(merged);
-          }
-          return merged;
+        const cloudNormalized = cloudVehicles.map(normalizeVehicle);
+        const cloudMap = new Map(cloudNormalized.map((v) => [v.id, v]));
+        const merged = mergeVehiclesPreservingGalleries(cloudNormalized, latestLocal);
+
+        setVehicles(merged);
+
+        const missingOrIncomplete = merged.filter((v) => {
+          const inCloud = cloudMap.get(v.id);
+          if (!inCloud) return true;
+          const localHasFullGallery = (v.photos?.length ?? 0) > 1;
+          const cloudMissingFullGallery = !inCloud.hasCloudGallery && (inCloud.photos?.length ?? 0) <= 1;
+          return localHasFullGallery && cloudMissingFullGallery;
         });
-      } else if (vehicles.length > 0) {
-        saveVehiclesToCloudBatch(vehicles);
+
+        setPendingCloudSyncCount(missingOrIncomplete.length);
+      } else {
+        setPendingCloudSyncCount(latestLocal.length);
+      }
+
+      // 3. Attach live listener after initial hydration (no duplicate reads before IDB settles)
+      unsubVehicles = subscribeToCloudVehicles((liveVehicles) => {
+        if (isHydratingIdbRef.current) return;
+        if (liveVehicles && liveVehicles.length > 0 && !isSyncingFromCloudRef.current) {
+          isSyncingFromCloudRef.current = true;
+          setVehicles((prev) => mergeVehiclesPreservingGalleries(liveVehicles, prev));
+          setTimeout(() => {
+            isSyncingFromCloudRef.current = false;
+          }, 500);
+        }
+      });
+    }
+
+    void bootstrapVehiclesSync();
+
+    // 4. One-time read-only hydration for Leads, Prospects and Profile (never auto-write demo records on boot)
+    void loadCloudLeads().then((cloudLeads) => {
+      if (!active) return;
+      if (cloudLeads && cloudLeads.length > 0) {
+        setLeads(cloudLeads);
       }
     });
 
-    // 2. Subscribe to real-time changes
-    const unsubVehicles = subscribeToCloudVehicles((cloudVehicles) => {
-      if (cloudVehicles && cloudVehicles.length > 0 && !isSyncingFromCloudRef.current) {
-        isSyncingFromCloudRef.current = true;
-        setVehicles((prev) => {
-          const map = new Map<string, Vehicle>();
-          for (const v of cloudVehicles) map.set(v.id, v);
-          for (const v of prev) {
-            if (!map.has(v.id)) {
-              map.set(v.id, v);
-            }
-          }
-          return Array.from(map.values());
-        });
-        setTimeout(() => {
-          isSyncingFromCloudRef.current = false;
-        }, 500);
+    void loadCloudProspects().then((cloudProspects) => {
+      if (!active) return;
+      if (cloudProspects && cloudProspects.length > 0) {
+        setProspects(cloudProspects);
       }
     });
 
-    // 3. Leads, Prospects and Profile
-    loadCloudLeads().then((cloudLeads) => {
-      if (cloudLeads && cloudLeads.length > 0) setLeads(cloudLeads);
-      else if (INITIAL_LEADS.length > 0) batchSaveLeadsToCloud(INITIAL_LEADS);
-    });
-    const unsubLeads = subscribeToCloudLeads((cloudLeads) => {
-      if (cloudLeads && cloudLeads.length > 0) setLeads(cloudLeads);
-    });
-
-    loadCloudProspects().then((cloudProspects) => {
-      if (cloudProspects && cloudProspects.length > 0) setProspects(cloudProspects);
-      else if (INITIAL_PROSPECTS.length > 0) batchSaveProspectsToCloud(INITIAL_PROSPECTS);
-    });
-    const unsubProspects = subscribeToCloudProspects((cloudProspects) => {
-      if (cloudProspects && cloudProspects.length > 0) setProspects(cloudProspects);
-    });
-
-    loadCloudProfile().then((prof) => {
+    void loadCloudProfile().then((prof) => {
+      if (!active) return;
       if (prof) setProfile(prof);
-      else saveProfileToCloud(profile);
     });
 
     return () => {
+      active = false;
       unsubVehicles();
-      unsubLeads();
-      unsubProspects();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Auto-open a specific vehicle when someone visits a shared ?veiculo=<id> link
+  const handleEnsureVehiclePhotos = (vehicleId: string): Promise<Vehicle | null> => {
+    const current = vehiclesRef.current.find((v) => v.id === vehicleId);
+    if (!current) return Promise.resolve(null);
+    if (current.cloudGalleryLoaded) return Promise.resolve(current);
+    if ((current.photos?.length ?? 0) > 1) return Promise.resolve(current);
+
+    const inFlight = loadingGalleriesRef.current.get(vehicleId);
+    if (inFlight) return inFlight;
+
+    const promise = (async (): Promise<Vehicle | null> => {
+      try {
+        const cloudPhotos = await loadVehicleGalleryFromCloud(vehicleId);
+        if (!cloudPhotos || cloudPhotos.length === 0) {
+          return vehiclesRef.current.find((v) => v.id === vehicleId) ?? current;
+        }
+        const latest = vehiclesRef.current.find((v) => v.id === vehicleId) ?? current;
+        const hydratedVehicle: Vehicle = {
+          ...latest,
+          photos: cloudPhotos,
+          imageUrl: latest.imageUrl || cloudPhotos[0]?.dataUrl || '',
+          hasCloudGallery: cloudPhotos.length > 1,
+          cloudGalleryLoaded: true,
+        };
+        setVehicles((prev) =>
+          prev.map((v) => (v.id === vehicleId ? hydratedVehicle : v))
+        );
+        setSelectedVehicle((prev) =>
+          prev && prev.id === vehicleId ? hydratedVehicle : prev
+        );
+        return hydratedVehicle;
+      } finally {
+        loadingGalleriesRef.current.delete(vehicleId);
+      }
+    })();
+
+    loadingGalleriesRef.current.set(vehicleId, promise);
+    return promise;
+  };
+
+  // Auto-open a specific vehicle when someone visits a shared ?veiculo=<id> link (waits for IDB/Cloud load)
   useEffect(() => {
+    if (openedSharedVehicleRef.current) return;
     try {
       const params = new URLSearchParams(window.location.search);
       const sharedId = params.get('veiculo');
-      if (!sharedId) return;
+      if (!sharedId) {
+        openedSharedVehicleRef.current = true;
+        return;
+      }
       const found = vehicles.find((v) => v.id === sharedId && v.status === 'published');
       if (found) {
+        openedSharedVehicleRef.current = true;
         setSelectedVehicle(found);
+        void handleEnsureVehiclePhotos(found.id);
       }
     } catch {
       // Ignore URL parsing errors
     }
-    // Run only once on initial mount
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [vehicles]);
 
   const handleNavigate = (section: AppSection) => {
     setActiveSection(section);
@@ -290,6 +446,9 @@ export default function App() {
 
   const handleSelectVehicle = (vehicle: Vehicle | null) => {
     setSelectedVehicle(vehicle);
+    if (vehicle) {
+      void handleEnsureVehiclePhotos(vehicle.id);
+    }
     try {
       const url = new URL(window.location.href);
       if (vehicle) {
@@ -317,7 +476,7 @@ export default function App() {
       createdAt: todayISO(),
     };
     setVehicles((prev) => [newVehicle, ...prev]);
-    saveSingleVehicleToCloud(newVehicle);
+    void saveSingleVehicleToCloud(newVehicle).catch(() => {});
   };
 
   const handleBrokerAddVehicle = (
@@ -332,7 +491,7 @@ export default function App() {
       createdAt: todayISO(),
     };
     setVehicles((prev) => [newVehicle, ...prev]);
-    saveSingleVehicleToCloud(newVehicle);
+    void saveSingleVehicleToCloud(newVehicle).catch(() => {});
   };
 
   const handleImportVehicles = async (
@@ -389,31 +548,38 @@ export default function App() {
         uniqueIncoming.push(item);
       }
       const result = uniqueIncoming.length === 0 ? updatedPrev : [...uniqueIncoming, ...updatedPrev];
-      finalVehiclesToSave = result;
-      return result;
+      const normalizedResult = result.map(normalizeVehicle);
+      finalVehiclesToSave = normalizedResult;
+      return normalizedResult;
     });
 
-    if (finalVehiclesToSave.length > 0) {
-      saveVehiclesToCloudBatch(finalVehiclesToSave);
+    const incomingIds = new Set(importedVehicles.map((v) => v.id));
+    const changedVehicles = finalVehiclesToSave.filter((v) => incomingIds.has(v.id));
+    const targets = changedVehicles.length > 0 ? changedVehicles : finalVehiclesToSave;
+
+    if (targets.length > 0 && targets.length <= 5 && !isFirestoreQuotaBlocked()) {
+      void saveVehiclesToCloudBatch(targets).then((res) => {
+        if (res.quotaExceeded) {
+          setPendingCloudSyncCount((prev) => prev + res.failedCount);
+        }
+      });
+    } else if (targets.length > 0) {
+      setPendingCloudSyncCount((prev) => prev + addedCount + updatedPhotosCount);
     }
 
     return { addedCount, updatedPhotosCount, skippedDuplicates };
   };
 
   const handleUpdateVehicleStatus = (id: string, status: VehicleStatus) => {
-    setVehicles((prev) => {
-      const updated = prev.map((v) => (v.id === id ? { ...v, status } : v));
-      const target = updated.find((v) => v.id === id);
-      if (target) saveSingleVehicleToCloud(target);
-      return updated;
-    });
+    setVehicles((prev) => prev.map((v) => (v.id === id ? { ...v, status } : v)));
+    void updateVehicleMetadataInCloud(id, { status });
   };
 
   const handleDeleteVehicle = (id: string) => {
     hasMutatedVehiclesRef.current = true;
     setVehicles((prev) => prev.filter((v) => v.id !== id));
     setSelectedVehicle((prev) => (prev && prev.id === id ? null : prev));
-    deleteVehicleFromCloud(id);
+    void deleteVehicleFromCloud(id);
   };
 
   const handleUpdateVehicleCommission = (
@@ -452,12 +618,29 @@ export default function App() {
           : v.licensePlate,
     });
 
-    setVehicles((prev) => {
-      const updated = prev.map((v) => (v.id === id ? applyPatch(v) : v));
-      const target = updated.find((v) => v.id === id);
-      if (target) saveSingleVehicleToCloud(target);
-      return updated;
-    });
+    let metadataPatch: Partial<Vehicle> | null = null;
+    setVehicles((prev) =>
+      prev.map((v) => {
+        if (v.id !== id) return v;
+        const next = applyPatch(v);
+        metadataPatch = {
+          brand: next.brand,
+          model: next.model,
+          version: next.version,
+          year: next.year,
+          highlights: next.highlights,
+          commissionType: next.commissionType,
+          commissionValue: next.commissionValue,
+          fipePrice: next.fipePrice,
+          listingPrice: next.listingPrice,
+          licensePlate: next.licensePlate,
+        };
+        return next;
+      })
+    );
+    if (metadataPatch) {
+      void updateVehicleMetadataInCloud(id, metadataPatch);
+    }
     setSelectedVehicle((prev) => (prev && prev.id === id ? applyPatch(prev) : prev));
   };
 
@@ -475,7 +658,7 @@ export default function App() {
         };
       });
       const target = updated.find((v) => v.id === id);
-      if (target) saveSingleVehicleToCloud(target);
+      if (target) void saveSingleVehicleToCloud(target).catch(() => {});
       return updated;
     });
     setSelectedVehicle((prev) =>
@@ -614,13 +797,16 @@ export default function App() {
             onUpdateVehiclePhotos={handleUpdateVehiclePhotos}
             onDeleteVehicle={handleDeleteVehicle}
             onPreviewVehicle={(v) => handleSelectVehicle(v)}
+            onEnsureVehiclePhotos={handleEnsureVehiclePhotos}
+            pendingCloudSyncCount={pendingCloudSyncCount}
+            onClearPendingCloudSync={() => setPendingCloudSyncCount(0)}
             onAddVehicleManually={handleBrokerAddVehicle}
             onImportVehicles={handleImportVehicles}
             onUpdateLeadStage={handleUpdateLeadStage}
             onUpdateLeadApproval={handleUpdateLeadApproval}
             onAddProspect={handleAddProspect}
             onUpdateProspectStatus={handleUpdateProspectStatus}
-            onUpdateProfile={setProfile}
+            onUpdateProfile={handleUpdateProfile}
             onResetDemoData={handleResetDemoData}
           />
         )}
@@ -686,6 +872,7 @@ export default function App() {
         profile={profile}
         onClose={() => handleSelectVehicle(null)}
         onCreateLead={handleCreateLead}
+        onEnsureVehiclePhotos={handleEnsureVehiclePhotos}
       />
     </div>
   );

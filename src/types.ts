@@ -55,6 +55,8 @@ export interface Vehicle {
   negotiationPreference?: NegotiationPreference;
   tradeInAcceptedTypes?: TradeInVehicleType;
   tradeInMaxValue?: number;
+  hasCloudGallery?: boolean;
+  cloudGalleryLoaded?: boolean;
   createdAt: string;
 }
 
