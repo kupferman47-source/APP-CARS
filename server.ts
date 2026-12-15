@@ -1483,7 +1483,7 @@ Regras obrigatórias:
     }
   });
 
-  const isProduction = process.env.NODE_ENV === 'production';
+  const isProduction = process.env.NODE_ENV === 'production' || fs.existsSync(path.resolve(__dirname, 'dist'));
 
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
