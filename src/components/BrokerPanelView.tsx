@@ -928,6 +928,29 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
     await runStockFileImport(file, true);
   };
 
+  const handleExportStockJson = () => {
+    try {
+      const payload = {
+        format: 'clean-dealer-stock-v1',
+        exportedAt: new Date().toISOString(),
+        totalVehicles: vehicles.length,
+        vehicles,
+      };
+      const jsonStr = JSON.stringify(payload, null, 2);
+      const blob = new Blob([jsonStr], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `estoque-completo-${vehicles.length}-veiculos.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch {
+      // Ignore export error
+    }
+  };
+
   const handleBatchStampImportedPlates = async (onlyUnstamped = true) => {
     const targets = onlyUnstamped && vehiclesNeedingPlateStamp.length > 0
       ? vehiclesNeedingPlateStamp
@@ -1855,6 +1878,15 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 Importar (.zip/.json)
               </>
             )}
+          </button>
+          <button
+            type="button"
+            onClick={handleExportStockJson}
+            title="Baixar arquivo JSON com todos os veículos para transferir entre dispositivos"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors whitespace-nowrap cursor-pointer shadow-xs"
+          >
+            <Download className="w-4 h-4 shrink-0 text-slate-500" />
+            Exportar backup ({vehicles.length})
           </button>
           <button
             type="button"

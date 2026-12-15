@@ -1,0 +1,63 @@
+{
+  "entities": {
+    "Vehicle": {
+      "title": "Vehicle",
+      "description": "Stock vehicle item in inventory",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "brand": { "type": "string" },
+        "model": { "type": "string" },
+        "year": { "type": "number" },
+        "status": { "type": "string" }
+      }
+    },
+    "BuyerLead": {
+      "title": "BuyerLead",
+      "description": "Financing simulation inquiry lead",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" }
+      }
+    },
+    "SellerProspect": {
+      "title": "SellerProspect",
+      "description": "Consignment or direct sale lead",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" }
+      }
+    },
+    "BrokerProfile": {
+      "title": "BrokerProfile",
+      "description": "Broker store and contact settings",
+      "type": "object",
+      "properties": {
+        "brandName": { "type": "string" },
+        "whatsappNumber": { "type": "string" }
+      }
+    }
+  },
+  "firestore": {
+    "/vehicles/{vehicleId}": {
+      "schema": "Vehicle",
+      "description": "Individual vehicle documents for scalable cloud inventory"
+    },
+    "/leads/{leadId}": {
+      "schema": "BuyerLead",
+      "description": "Buyer financing lead records"
+    },
+    "/prospects/{prospectId}": {
+      "schema": "SellerProspect",
+      "description": "Seller consignment prospect records"
+    },
+    "/profile/{docId}": {
+      "schema": "BrokerProfile",
+      "description": "Broker profile and contact configuration"
+    }
+  }
+}

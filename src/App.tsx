@@ -29,7 +29,23 @@ import { SellerIntakeView } from './components/SellerIntakeView';
 import { FinancingView } from './components/FinancingView';
 import { BrokerPanelView } from './components/BrokerPanelView';
 import { downloadBrokerVCard } from './utils/formatters';
-import { loadCloudAppData, saveCloudAppData, subscribeToCloudChanges } from './utils/firebaseSync';
+import {
+  loadCloudVehicles,
+  saveVehiclesToCloudBatch,
+  saveSingleVehicleToCloud,
+  deleteVehicleFromCloud,
+  subscribeToCloudVehicles,
+  loadCloudLeads,
+  saveLeadToCloud,
+  batchSaveLeadsToCloud,
+  subscribeToCloudLeads,
+  loadCloudProspects,
+  saveProspectToCloud,
+  batchSaveProspectsToCloud,
+  subscribeToCloudProspects,
+  loadCloudProfile,
+  saveProfileToCloud,
+} from './utils/firebaseSync';
 
 const STORAGE_KEYS = {
   vehicles: 'paraiso_to_vehicles_v36',
@@ -176,46 +192,39 @@ export default function App() {
     }
   }, [prospects]);
 
-  // Cloud Firestore Sync across devices (Phone, Tablet, Desktop)
+  // Cloud Firestore Sync across devices (Phone, Tablet, Desktop, Vercel)
   const isSyncingFromCloudRef = useRef(false);
 
   useEffect(() => {
-    loadCloudAppData().then((cloud) => {
-      if (cloud && cloud.vehicles && cloud.vehicles.length > 0) {
+    // 1. Load Vehicles from Cloud
+    loadCloudVehicles().then((cloudVehicles) => {
+      if (cloudVehicles && cloudVehicles.length > 0) {
         setVehicles((prev) => {
           const map = new Map<string, Vehicle>();
-          // Combine both local and cloud, keeping all unique vehicles
-          const primary = prev.length >= cloud.vehicles.length ? prev : cloud.vehicles;
-          const secondary = prev.length >= cloud.vehicles.length ? cloud.vehicles : prev;
-
-          for (const v of primary) map.set(v.id, v);
-          for (const v of secondary) {
+          for (const v of cloudVehicles) map.set(v.id, v);
+          for (const v of prev) {
             if (!map.has(v.id)) {
               map.set(v.id, v);
             }
           }
           const merged = Array.from(map.values());
-          saveCloudAppData({ vehicles: merged, leads, prospects, profile });
+          if (merged.length > cloudVehicles.length) {
+            saveVehiclesToCloudBatch(merged);
+          }
           return merged;
         });
-
-        if (cloud.leads && cloud.leads.length > 0) {
-          setLeads((prev) => (prev.length >= cloud.leads.length ? prev : cloud.leads));
-        }
-        if (cloud.prospects && cloud.prospects.length > 0) {
-          setProspects((prev) => (prev.length >= cloud.prospects.length ? prev : cloud.prospects));
-        }
       } else if (vehicles.length > 0) {
-        saveCloudAppData({ vehicles, leads, prospects, profile });
+        saveVehiclesToCloudBatch(vehicles);
       }
     });
 
-    const unsubscribe = subscribeToCloudChanges((cloud) => {
-      if (cloud && cloud.vehicles && cloud.vehicles.length > 0 && !isSyncingFromCloudRef.current) {
+    // 2. Subscribe to real-time changes
+    const unsubVehicles = subscribeToCloudVehicles((cloudVehicles) => {
+      if (cloudVehicles && cloudVehicles.length > 0 && !isSyncingFromCloudRef.current) {
         isSyncingFromCloudRef.current = true;
         setVehicles((prev) => {
           const map = new Map<string, Vehicle>();
-          for (const v of cloud.vehicles) map.set(v.id, v);
+          for (const v of cloudVehicles) map.set(v.id, v);
           for (const v of prev) {
             if (!map.has(v.id)) {
               map.set(v.id, v);
@@ -229,18 +238,34 @@ export default function App() {
       }
     });
 
+    // 3. Leads, Prospects and Profile
+    loadCloudLeads().then((cloudLeads) => {
+      if (cloudLeads && cloudLeads.length > 0) setLeads(cloudLeads);
+      else if (INITIAL_LEADS.length > 0) batchSaveLeadsToCloud(INITIAL_LEADS);
+    });
+    const unsubLeads = subscribeToCloudLeads((cloudLeads) => {
+      if (cloudLeads && cloudLeads.length > 0) setLeads(cloudLeads);
+    });
+
+    loadCloudProspects().then((cloudProspects) => {
+      if (cloudProspects && cloudProspects.length > 0) setProspects(cloudProspects);
+      else if (INITIAL_PROSPECTS.length > 0) batchSaveProspectsToCloud(INITIAL_PROSPECTS);
+    });
+    const unsubProspects = subscribeToCloudProspects((cloudProspects) => {
+      if (cloudProspects && cloudProspects.length > 0) setProspects(cloudProspects);
+    });
+
+    loadCloudProfile().then((prof) => {
+      if (prof) setProfile(prof);
+      else saveProfileToCloud(profile);
+    });
+
     return () => {
-      unsubscribe();
+      unsubVehicles();
+      unsubLeads();
+      unsubProspects();
     };
   }, []);
-
-  useEffect(() => {
-    if (isSyncingFromCloudRef.current) return;
-    const timer = setTimeout(() => {
-      saveCloudAppData({ vehicles, leads, prospects, profile });
-    }, 800);
-    return () => clearTimeout(timer);
-  }, [vehicles, leads, prospects, profile]);
 
   // Auto-open a specific vehicle when someone visits a shared ?veiculo=<id> link
   useEffect(() => {
@@ -292,6 +317,7 @@ export default function App() {
       createdAt: todayISO(),
     };
     setVehicles((prev) => [newVehicle, ...prev]);
+    saveSingleVehicleToCloud(newVehicle);
   };
 
   const handleBrokerAddVehicle = (
@@ -306,6 +332,7 @@ export default function App() {
       createdAt: todayISO(),
     };
     setVehicles((prev) => [newVehicle, ...prev]);
+    saveSingleVehicleToCloud(newVehicle);
   };
 
   const handleImportVehicles = async (
@@ -331,6 +358,7 @@ export default function App() {
       }
     }
 
+    let finalVehiclesToSave: Vehicle[] = [];
     setVehicles((prev) => {
       const incomingById = new Map<string, Vehicle>();
       for (const item of importedVehicles) {
@@ -360,23 +388,32 @@ export default function App() {
         existingIds.add(item.id);
         uniqueIncoming.push(item);
       }
-      if (uniqueIncoming.length === 0) return updatedPrev;
-      return [...uniqueIncoming, ...updatedPrev];
+      const result = uniqueIncoming.length === 0 ? updatedPrev : [...uniqueIncoming, ...updatedPrev];
+      finalVehiclesToSave = result;
+      return result;
     });
+
+    if (finalVehiclesToSave.length > 0) {
+      saveVehiclesToCloudBatch(finalVehiclesToSave);
+    }
 
     return { addedCount, updatedPhotosCount, skippedDuplicates };
   };
 
   const handleUpdateVehicleStatus = (id: string, status: VehicleStatus) => {
-    setVehicles((prev) =>
-      prev.map((v) => (v.id === id ? { ...v, status } : v))
-    );
+    setVehicles((prev) => {
+      const updated = prev.map((v) => (v.id === id ? { ...v, status } : v));
+      const target = updated.find((v) => v.id === id);
+      if (target) saveSingleVehicleToCloud(target);
+      return updated;
+    });
   };
 
   const handleDeleteVehicle = (id: string) => {
     hasMutatedVehiclesRef.current = true;
     setVehicles((prev) => prev.filter((v) => v.id !== id));
     setSelectedVehicle((prev) => (prev && prev.id === id ? null : prev));
+    deleteVehicleFromCloud(id);
   };
 
   const handleUpdateVehicleCommission = (
@@ -415,7 +452,12 @@ export default function App() {
           : v.licensePlate,
     });
 
-    setVehicles((prev) => prev.map((v) => (v.id === id ? applyPatch(v) : v)));
+    setVehicles((prev) => {
+      const updated = prev.map((v) => (v.id === id ? applyPatch(v) : v));
+      const target = updated.find((v) => v.id === id);
+      if (target) saveSingleVehicleToCloud(target);
+      return updated;
+    });
     setSelectedVehicle((prev) => (prev && prev.id === id ? applyPatch(prev) : prev));
   };
 
@@ -423,16 +465,19 @@ export default function App() {
     hasMutatedVehiclesRef.current = true;
     const firstValidPhoto = photos.find((p) => Boolean(p.dataUrl?.trim())) ?? photos[0];
     const nextImageUrl = firstValidPhoto ? firstValidPhoto.dataUrl : '';
-    setVehicles((prev) =>
-      prev.map((v) => {
+    setVehicles((prev) => {
+      const updated = prev.map((v) => {
         if (v.id !== id) return v;
         return {
           ...v,
           photos,
           imageUrl: nextImageUrl,
         };
-      })
-    );
+      });
+      const target = updated.find((v) => v.id === id);
+      if (target) saveSingleVehicleToCloud(target);
+      return updated;
+    });
     setSelectedVehicle((prev) =>
       prev && prev.id === id ? { ...prev, photos, imageUrl: nextImageUrl } : prev
     );
@@ -448,12 +493,16 @@ export default function App() {
       createdAt: todayISO(),
     };
     setLeads((prev) => [newLead, ...prev]);
+    saveLeadToCloud(newLead);
   };
 
   const handleUpdateLeadStage = (id: string, stage: LeadStage) => {
-    setLeads((prev) =>
-      prev.map((lead) => (lead.id === id ? { ...lead, stage } : lead))
-    );
+    setLeads((prev) => {
+      const updated = prev.map((lead) => (lead.id === id ? { ...lead, stage } : lead));
+      const target = updated.find((l) => l.id === id);
+      if (target) saveLeadToCloud(target);
+      return updated;
+    });
   };
 
   const handleUpdateLeadApproval = (
@@ -461,8 +510,8 @@ export default function App() {
     approvedBank: string,
     approvedInstallment: number
   ) => {
-    setLeads((prev) =>
-      prev.map((lead) =>
+    setLeads((prev) => {
+      const updated = prev.map((lead) =>
         lead.id === id
           ? {
               ...lead,
@@ -471,8 +520,11 @@ export default function App() {
               stage: approvedInstallment > 0 && lead.stage === 'novo' ? 'aprovado' : lead.stage,
             }
           : lead
-      )
-    );
+      );
+      const target = updated.find((l) => l.id === id);
+      if (target) saveLeadToCloud(target);
+      return updated;
+    });
   };
 
   const handleAddProspect = (
@@ -480,18 +532,26 @@ export default function App() {
   ) => {
     const newProspect: SellerProspect = {
       ...input,
-      id: `pros-${Date.now()}`,
+      id: `prospect-${Date.now()}`,
       createdAt: todayISO(),
     };
     setProspects((prev) => [newProspect, ...prev]);
+    saveProspectToCloud(newProspect);
   };
 
   const handleUpdateProspectStatus = (id: string, status: ProspectStatus) => {
-    setProspects((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, status } : p))
-    );
+    setProspects((prev) => {
+      const updated = prev.map((p) => (p.id === id ? { ...p, status } : p));
+      const target = updated.find((p) => p.id === id);
+      if (target) saveProspectToCloud(target);
+      return updated;
+    });
   };
 
+  const handleUpdateProfile = (newProfile: BrokerProfile) => {
+    setProfile(newProfile);
+    saveProfileToCloud(newProfile);
+  };
   const handleResetDemoData = () => {
     setProfile(INITIAL_BROKER_PROFILE);
     setVehicles(INITIAL_VEHICLES);
