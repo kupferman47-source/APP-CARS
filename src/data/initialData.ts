@@ -20,7 +20,7 @@ export const INITIAL_BROKER_PROFILE: BrokerProfile = {
   defaultCommissionType: 'percent',
   defaultCommissionValue: 5,
   partnerBanks: 'Banco Bradesco, Omni, Santander, BV, Itaú e Banco Pan',
-  panelPin: '9480',
+  panelPin: '320810',
 };
 
 export const INITIAL_VEHICLES: Vehicle[] = [

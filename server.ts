@@ -48,7 +48,11 @@ interface TempMediaEntry {
 const tempMediaStore = new Map<string, TempMediaEntry>();
 const brokerSessions = new Map<string, number>();
 const authAttempts = new Map<string, { count: number; resetAt: number }>();
-let claimedPinRecord: { salt: string; hashHex: string } | null = null;
+const defaultPinSalt = crypto.randomBytes(16).toString('hex');
+let claimedPinRecord: { salt: string; hashHex: string } | null = {
+  salt: defaultPinSalt,
+  hashHex: hashPin('320810', defaultPinSalt),
+};
 let cachedIgProfile: { accountId: string; username?: string; name?: string; expiresAt: number } | null = null;
 
 function timingSafeCompare(a: string, b: string): boolean {
