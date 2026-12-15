@@ -182,14 +182,21 @@ export default function App() {
   useEffect(() => {
     loadCloudAppData().then((cloud) => {
       if (cloud && cloud.vehicles && cloud.vehicles.length > 0) {
-        isSyncingFromCloudRef.current = true;
-        setVehicles(cloud.vehicles);
-        if (cloud.leads) setLeads(cloud.leads);
-        if (cloud.prospects) setProspects(cloud.prospects);
-        if (cloud.profile) setProfile(cloud.profile);
-        setTimeout(() => {
-          isSyncingFromCloudRef.current = false;
-        }, 500);
+        if (vehicles.length > cloud.vehicles.length) {
+          // Local has more vehicles (e.g. 103 imported cars), push to cloud
+          saveCloudAppData({ vehicles, leads, prospects, profile });
+        } else {
+          isSyncingFromCloudRef.current = true;
+          setVehicles(cloud.vehicles);
+          if (cloud.leads) setLeads(cloud.leads);
+          if (cloud.prospects) setProspects(cloud.prospects);
+          if (cloud.profile) setProfile(cloud.profile);
+          setTimeout(() => {
+            isSyncingFromCloudRef.current = false;
+          }, 500);
+        }
+      } else if (vehicles.length > 0) {
+        saveCloudAppData({ vehicles, leads, prospects, profile });
       }
     });
 
