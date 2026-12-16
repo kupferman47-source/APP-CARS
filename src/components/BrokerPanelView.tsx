@@ -290,7 +290,7 @@ export function BrokerPanelView({
   const [newLicensePlate, setNewLicensePlate] = useState('');
   const [newHighlightOptions, setNewHighlightOptions] = useState<string[]>([]);
   const [newDescription, setNewDescription] = useState('');
-  const [newOwnerName, setNewOwnerName] = useState('Estoque Classificados Paraíso-TO');
+  const [newOwnerName, setNewOwnerName] = useState('Estoque USADO FÁCIL');
   const [newOwnerPhone, setNewOwnerPhone] = useState(profile.whatsappNumber);
   const [newFipePrice, setNewFipePrice] = useState('');
   const [newListingPrice, setNewListingPrice] = useState('');
@@ -2011,12 +2011,12 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
         customHighlights.length > 0
           ? customHighlights
           : [
-              'Veículo disponível na vitrine Classificados Paraíso-TO',
+              'Veículo disponível na vitrine USADO FÁCIL Paraíso-TO e Vale do Araguaia',
               'Consulte condições de financiamento em até 60x',
             ],
       imageUrl: newPhotos[0]?.dataUrl || '',
       photos: newPhotos.length > 0 ? newPhotos : undefined,
-      ownerName: newOwnerName.trim() || 'Estoque Classificados Paraíso-TO',
+      ownerName: newOwnerName.trim() || 'Estoque USADO FÁCIL',
       ownerPhone: newOwnerPhone.trim() || profile.whatsappNumber,
       fipePrice: parsedNewFipe,
       listingPrice: parsedNewListing,

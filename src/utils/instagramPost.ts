@@ -239,7 +239,7 @@ export async function renderInstagramCoverCanvas(
   ctx.textAlign = 'left';
   const brandText = truncateToWidth(
     ctx,
-    (profile.brandName || 'Classificados Paraíso-TO').toUpperCase(),
+    (profile.brandName || 'USADO FÁCIL Paraíso-TO e Vale do Araguaia').toUpperCase(),
     640
   );
   ctx.fillText(brandText, 44, 47);
@@ -479,7 +479,7 @@ export async function renderInstagramDetailSlideCanvas(
   ctx.fillStyle = '#FFFFFF';
   ctx.font = `700 22px ${FONT_STACK}`;
   ctx.fillText(
-    truncateToWidth(ctx, profile.brandName || 'Classificados Paraíso-TO', 540),
+    truncateToWidth(ctx, profile.brandName || 'USADO FÁCIL Paraíso-TO e Vale do Araguaia', 540),
     44,
     986
   );
@@ -555,7 +555,7 @@ export async function renderInstagramStoryCoverCanvas(
   ctx.fillText(
     truncateToWidth(
       ctx,
-      (profile.brandName || 'Classificados Paraíso-TO').toUpperCase(),
+      (profile.brandName || 'USADO FÁCIL Paraíso-TO e Vale do Araguaia').toUpperCase(),
       600
     ),
     padX + 24,
@@ -715,7 +715,7 @@ export async function renderInstagramStoryCoverCanvas(
   ctx.fillText(
     truncateToWidth(
       ctx,
-      `${profile.brandName || 'Classificados Paraíso-TO'} · ${profile.city || 'Paraíso-TO'}`,
+      `${profile.brandName || 'USADO FÁCIL Paraíso-TO e Vale do Araguaia'} · ${profile.city || 'Paraíso-TO'}`,
       contentW
     ),
     STORY_WIDTH / 2,
@@ -800,7 +800,7 @@ export async function renderInstagramStoryDetailSlideCanvas(
   ctx.fillStyle = '#94A3B8';
   ctx.font = `500 20px ${FONT_STACK}`;
   ctx.fillText(
-    truncateToWidth(ctx, profile.brandName || 'Classificados Paraíso-TO', 520),
+    truncateToWidth(ctx, profile.brandName || 'USADO FÁCIL Paraíso-TO e Vale do Araguaia', 520),
     padX + 28,
     1584
   );
@@ -985,7 +985,7 @@ export async function renderStatusLateralCardCanvas(
   ctx.fillStyle = '#F8FAFC';
   ctx.font = `800 22px ${FONT_STACK}`;
   ctx.fillText(
-    truncateToWidth(ctx, (profile.brandName || 'Classificados Paraíso-TO').toUpperCase(), 620),
+    truncateToWidth(ctx, (profile.brandName || 'USADO FÁCIL Paraíso-TO e Vale do Araguaia').toUpperCase(), 620),
     padX + 22,
     headerY + 34
   );

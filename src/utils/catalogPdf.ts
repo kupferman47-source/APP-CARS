@@ -549,8 +549,8 @@ export async function buildVehicleCatalogPdf(params: {
   const marginX = 10;
   const contentW = pageW - marginX * 2; // 190mm
   const totalPages = list.length;
-  const brandTitle = toPdfSafeText(profile.brandName || 'Classificados Paraíso-TO e Região');
-  const cityLabel = toPdfSafeText(profile.city || 'Paraíso-TO');
+  const brandTitle = toPdfSafeText(profile.brandName || 'USADO FÁCIL Paraíso-TO e Vale do Araguaia');
+  const cityLabel = toPdfSafeText(profile.city || 'Paraíso-TO e Vale do Araguaia');
   const waNumber = toPdfSafeText(profile.whatsappNumber || '(66) 99680-9480');
 
   const drawPageChrome = (pageNumber: number) => {

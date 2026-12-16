@@ -209,12 +209,31 @@ function loadFromStorage<T>(key: string, fallback: T): T {
   }
 }
 
+function normalizeBrandProfile(prof: BrokerProfile): { profile: BrokerProfile; migrated: boolean } {
+  const currentBrand = (prof.brandName || '').trim();
+  const isLegacyBrand = !currentBrand || /^classificados\s+para[ií]so/i.test(currentBrand);
+  const currentCity = (prof.city || '').trim();
+  const isLegacyCity = !currentCity || /^para[ií]so\s+do\s+tocantins\s*-\s*to\s+e\s+regi[aã]o$/i.test(currentCity);
+
+  if (!isLegacyBrand && !isLegacyCity) {
+    return { profile: prof, migrated: false };
+  }
+  return {
+    profile: {
+      ...prof,
+      brandName: isLegacyBrand ? INITIAL_BROKER_PROFILE.brandName : prof.brandName,
+      city: isLegacyCity ? INITIAL_BROKER_PROFILE.city : prof.city,
+    },
+    migrated: true,
+  };
+}
+
 export default function App() {
   const [activeSection, setActiveSection] = useState<AppSection>('vitrine');
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
 
-  const [profile, setProfile] = useState<BrokerProfile>(() =>
-    loadFromStorage(STORAGE_KEYS.profile, INITIAL_BROKER_PROFILE)
+  const [profile, setProfile] = useState<BrokerProfile>(
+    () => normalizeBrandProfile(loadFromStorage(STORAGE_KEYS.profile, INITIAL_BROKER_PROFILE)).profile
   );
   const [vehicles, setVehicles] = useState<Vehicle[]>(() =>
     loadFromStorage(STORAGE_KEYS.vehicles, INITIAL_VEHICLES).map(normalizeVehicle)
@@ -400,7 +419,13 @@ export default function App() {
 
     void loadCloudProfile().then((prof) => {
       if (!active) return;
-      if (prof) setProfile(prof);
+      if (prof) {
+        const { profile: normalized, migrated } = normalizeBrandProfile(prof);
+        setProfile(normalized);
+        if (migrated) {
+          void saveProfileToCloud(normalized);
+        }
+      }
     });
 
     return () => {
