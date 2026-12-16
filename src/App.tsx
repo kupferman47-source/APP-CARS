@@ -29,6 +29,7 @@ import { SellerIntakeView } from './components/SellerIntakeView';
 import { FinancingView } from './components/FinancingView';
 import { BrokerPanelView } from './components/BrokerPanelView';
 import { downloadBrokerVCard } from './utils/formatters';
+import { identifyCatalogPhotosVisually } from './utils/catalogPhotoVision';
 import {
   loadCloudVehicles,
   loadVehicleGalleryFromCloud,
@@ -39,6 +40,8 @@ import {
   subscribeToCloudVehicles,
   loadCloudLeads,
   saveLeadToCloud,
+  deleteLeadFromCloud,
+  subscribeToCloudLeads,
   loadCloudProspects,
   saveProspectToCloud,
   loadCloudProfile,
@@ -175,6 +178,27 @@ function mergeVehiclesPreservingGalleries(
   return Array.from(mergedMap.values());
 }
 
+function mergeLeadsPreservingLocal(
+  incomingList: BuyerLead[],
+  existingList: BuyerLead[],
+  deletedIds: Set<string>
+): BuyerLead[] {
+  const byId = new Map<string, BuyerLead>();
+  for (const item of existingList) {
+    if (item?.id && !deletedIds.has(item.id)) {
+      byId.set(item.id, item);
+    }
+  }
+  for (const item of incomingList) {
+    if (item?.id && !deletedIds.has(item.id)) {
+      byId.set(item.id, item);
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) =>
+    (b.capturedAt || b.createdAt || '').localeCompare(a.capturedAt || a.createdAt || '')
+  );
+}
+
 function loadFromStorage<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -222,6 +246,7 @@ export default function App() {
   })());
   const loadingGalleriesRef = useRef<Map<string, Promise<Vehicle | null>>>(new Map());
   const openedSharedVehicleRef = useRef(false);
+  const deletedLeadIdsRef = useRef<Set<string>>(new Set());
 
   const persistVehiclesLocally = (list: Vehicle[]) => {
     // Avoid RangeError: Invalid string length when 100+ HD vehicles exceed JS/localStorage string limits
@@ -353,12 +378,17 @@ export default function App() {
 
     void bootstrapVehiclesSync();
 
-    // 4. One-time read-only hydration for Leads, Prospects and Profile (never auto-write demo records on boot)
+    // 4. Hydrate + live-sync Leads (so every buyer simulation contact appears in real time), plus Prospects and Profile
     void loadCloudLeads().then((cloudLeads) => {
       if (!active) return;
       if (cloudLeads && cloudLeads.length > 0) {
-        setLeads(cloudLeads);
+        setLeads((prev) => mergeLeadsPreservingLocal(cloudLeads, prev, deletedLeadIdsRef.current));
       }
+    });
+
+    const unsubLeads = subscribeToCloudLeads((liveLeads) => {
+      if (!active || !liveLeads || liveLeads.length === 0) return;
+      setLeads((prev) => mergeLeadsPreservingLocal(liveLeads, prev, deletedLeadIdsRef.current));
     });
 
     void loadCloudProspects().then((cloudProspects) => {
@@ -376,6 +406,7 @@ export default function App() {
     return () => {
       active = false;
       unsubVehicles();
+      unsubLeads();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -464,6 +495,53 @@ export default function App() {
 
   const todayISO = () => new Date().toISOString().slice(0, 10);
 
+  const handleUpdateCatalogPhotos = (
+    vehicleId: string,
+    slotIds: string[],
+    locked: boolean
+  ) => {
+    const cleanSlotIds = slotIds.slice(0, 3).map((s) => (typeof s === 'string' ? s.trim() : ''));
+    if (cleanSlotIds.every((s) => !s)) return;
+    hasMutatedVehiclesRef.current = true;
+    setVehicles((prev) =>
+      prev.map((v) =>
+        v.id === vehicleId
+          ? {
+              ...v,
+              catalogPhotoSlotIds: cleanSlotIds,
+              catalogPhotosLocked: locked,
+            }
+          : v
+      )
+    );
+    setSelectedVehicle((prev) =>
+      prev && prev.id === vehicleId
+        ? {
+            ...prev,
+            catalogPhotoSlotIds: cleanSlotIds,
+            catalogPhotosLocked: locked,
+          }
+        : prev
+    );
+    void updateVehicleMetadataInCloud(vehicleId, {
+      catalogPhotoSlotIds: cleanSlotIds,
+      catalogPhotosLocked: locked,
+    });
+  };
+
+  const autoCurateCatalogPhotosForVehicle = (vehicle: Vehicle) => {
+    if (!vehicle || vehicle.catalogPhotosLocked) return;
+    if ((vehicle.photos?.length ?? 0) < 2) return;
+    void identifyCatalogPhotosVisually(vehicle).then((outcome) => {
+      if (!outcome.slotIds) return;
+      const resolved = outcome.slotIds.map((s) => s || '');
+      if (resolved.every((s) => !s)) return;
+      const latest = vehiclesRef.current.find((v) => v.id === vehicle.id);
+      if (latest?.catalogPhotosLocked) return;
+      handleUpdateCatalogPhotos(vehicle.id, resolved, false);
+    });
+  };
+
   const handleSellerSubmitVehicle = (
     input: Omit<Vehicle, 'id' | 'createdAt' | 'status'>
   ) => {
@@ -477,6 +555,7 @@ export default function App() {
     };
     setVehicles((prev) => [newVehicle, ...prev]);
     void saveSingleVehicleToCloud(newVehicle).catch(() => {});
+    autoCurateCatalogPhotosForVehicle(newVehicle);
   };
 
   const handleBrokerAddVehicle = (
@@ -492,6 +571,7 @@ export default function App() {
     };
     setVehicles((prev) => [newVehicle, ...prev]);
     void saveSingleVehicleToCloud(newVehicle).catch(() => {});
+    autoCurateCatalogPhotosForVehicle(newVehicle);
   };
 
   const handleImportVehicles = async (
@@ -566,6 +646,11 @@ export default function App() {
     } else if (targets.length > 0) {
       setPendingCloudSyncCount((prev) => prev + addedCount + updatedPhotosCount);
     }
+
+    // Automatically curate catalog photos visually for newly imported vehicles (up to 6 immediately)
+    targets.slice(0, 6).forEach((v) => {
+      autoCurateCatalogPhotosForVehicle(v);
+    });
 
     return { addedCount, updatedPhotosCount, skippedDuplicates };
   };
@@ -648,14 +733,17 @@ export default function App() {
     hasMutatedVehiclesRef.current = true;
     const firstValidPhoto = photos.find((p) => Boolean(p.dataUrl?.trim())) ?? photos[0];
     const nextImageUrl = firstValidPhoto ? firstValidPhoto.dataUrl : '';
+    let updatedTarget: Vehicle | null = null;
     setVehicles((prev) => {
       const updated = prev.map((v) => {
         if (v.id !== id) return v;
-        return {
+        const nextVehicle: Vehicle = {
           ...v,
           photos,
           imageUrl: nextImageUrl,
         };
+        updatedTarget = nextVehicle;
+        return nextVehicle;
       });
       const target = updated.find((v) => v.id === id);
       if (target) void saveSingleVehicleToCloud(target).catch(() => {});
@@ -664,19 +752,30 @@ export default function App() {
     setSelectedVehicle((prev) =>
       prev && prev.id === id ? { ...prev, photos, imageUrl: nextImageUrl } : prev
     );
+    if (updatedTarget) {
+      autoCurateCatalogPhotosForVehicle(updatedTarget);
+    }
   };
 
   const handleCreateLead = (
     input: Omit<BuyerLead, 'id' | 'createdAt' | 'stage'>
   ) => {
+    const nowIso = new Date().toISOString();
     const newLead: BuyerLead = {
       ...input,
-      id: `lead-${Date.now()}`,
+      id: `lead-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       stage: 'novo',
+      capturedAt: input.capturedAt || nowIso,
       createdAt: todayISO(),
     };
     setLeads((prev) => [newLead, ...prev]);
-    saveLeadToCloud(newLead);
+    void saveLeadToCloud(newLead);
+  };
+
+  const handleDeleteLead = (id: string) => {
+    deletedLeadIdsRef.current.add(id);
+    setLeads((prev) => prev.filter((lead) => lead.id !== id));
+    void deleteLeadFromCloud(id);
   };
 
   const handleUpdateLeadStage = (id: string, stage: LeadStage) => {
@@ -766,6 +865,8 @@ export default function App() {
             vehicles={vehicles}
             profile={profile}
             onSelectVehicle={handleSelectVehicle}
+            onEnsureVehiclePhotos={handleEnsureVehiclePhotos}
+            onUpdateCatalogPhotos={handleUpdateCatalogPhotos}
             onNavigate={handleNavigate}
           />
         )}
@@ -795,6 +896,7 @@ export default function App() {
             onUpdateVehicleStatus={handleUpdateVehicleStatus}
             onUpdateVehicleCommission={handleUpdateVehicleCommission}
             onUpdateVehiclePhotos={handleUpdateVehiclePhotos}
+            onUpdateCatalogPhotos={handleUpdateCatalogPhotos}
             onDeleteVehicle={handleDeleteVehicle}
             onPreviewVehicle={(v) => handleSelectVehicle(v)}
             onEnsureVehiclePhotos={handleEnsureVehiclePhotos}
@@ -802,6 +904,8 @@ export default function App() {
             onClearPendingCloudSync={() => setPendingCloudSyncCount(0)}
             onAddVehicleManually={handleBrokerAddVehicle}
             onImportVehicles={handleImportVehicles}
+            onCreateLead={handleCreateLead}
+            onDeleteLead={handleDeleteLead}
             onUpdateLeadStage={handleUpdateLeadStage}
             onUpdateLeadApproval={handleUpdateLeadApproval}
             onAddProspect={handleAddProspect}

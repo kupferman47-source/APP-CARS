@@ -8,6 +8,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Eye,
   FileText,
   Images,
   Instagram,
@@ -51,6 +52,7 @@ import {
   type InstagramFormat,
 } from '../utils/instagramPost';
 import { buildVehicleCatalogPdf } from '../utils/catalogPdf';
+import { CatalogPdfPreviewModal } from './CatalogPdfPreviewModal';
 
 interface BrokerAdStudioProps {
   vehicles: Vehicle[];
@@ -59,6 +61,7 @@ interface BrokerAdStudioProps {
   initialChannel?: AdChannel | null;
   brokerSessionToken?: string | null;
   onEnsureVehiclePhotos?: (vehicleId: string) => void | Promise<unknown>;
+  onUpdateCatalogPhotos?: (vehicleId: string, slotIds: string[], locked: boolean) => void;
   onBackToInventory?: () => void;
 }
 
@@ -92,6 +95,7 @@ export function BrokerAdStudio({
   initialChannel,
   brokerSessionToken,
   onEnsureVehiclePhotos,
+  onUpdateCatalogPhotos,
   onBackToInventory,
 }: BrokerAdStudioProps) {
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>(
@@ -118,6 +122,7 @@ export function BrokerAdStudio({
     tone: 'success' | 'info' | 'error';
     message: string;
   } | null>(null);
+  const [catalogPreviewOpen, setCatalogPreviewOpen] = useState(false);
   const [customText, setCustomText] = useState('');
   const [copiedField, setCopiedField] = useState<'title' | 'body' | 'link' | null>(null);
 
@@ -856,6 +861,7 @@ export function BrokerAdStudio({
       const { file, pageCount, vehicleCount } = await buildVehicleCatalogPdf({
         vehicles: targetList,
         profile,
+        onEnsureVehiclePhotos,
         onProgress: (done, total) => setPdfProgress({ done, total }),
       });
 
@@ -1827,7 +1833,15 @@ export function BrokerAdStudio({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setCatalogPreviewOpen(true)}
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl transition-colors cursor-pointer"
+              >
+                <Eye className="w-4 h-4 shrink-0" />
+                Ver Catálogo
+              </button>
               <button
                 type="button"
                 disabled={isGeneratingPdf}
@@ -1990,6 +2004,18 @@ export function BrokerAdStudio({
           </div>
         </div>
       </div>
+      <CatalogPdfPreviewModal
+        isOpen={catalogPreviewOpen}
+        vehicles={
+          vehicles.filter((v) => v.status === 'published').length > 0
+            ? vehicles.filter((v) => v.status === 'published')
+            : vehicles.filter((v) => v.status !== 'sold')
+        }
+        profile={profile}
+        onEnsureVehiclePhotos={onEnsureVehiclePhotos}
+        onUpdateCatalogPhotos={onUpdateCatalogPhotos}
+        onClose={() => setCatalogPreviewOpen(false)}
+      />
     </div>
   );
 }

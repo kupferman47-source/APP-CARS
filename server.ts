@@ -770,6 +770,159 @@ Regras obrigatórias:
     }
   });
 
+  app.post('/api/catalog/select-photos', async (req, res) => {
+    try {
+      const { photos, isMoto } = req.body ?? {};
+      if (!Array.isArray(photos) || photos.length === 0 || photos.length > 15) {
+        return res
+          .status(400)
+          .json({ error: 'Envie entre 1 e 15 miniaturas de fotos para identificação visual.' });
+      }
+
+      const ai = getGeminiClient();
+      if (!ai) {
+        return res.status(503).json({
+          error: 'Serviço de análise visual não configurado no servidor.',
+        });
+      }
+
+      type InputBlock =
+        | { type: 'image'; mime_type: string; data: string }
+        | { type: 'text'; text: string };
+
+      const inputBlocks: InputBlock[] = [];
+      const validIndices: number[] = [];
+
+      for (let i = 0; i < photos.length; i++) {
+        const item = photos[i] as { index?: unknown; base64?: unknown; mimeType?: unknown } | null;
+        if (!item || typeof item.base64 !== 'string') continue;
+        const cleanBase64 = item.base64.trim();
+        if (cleanBase64.length < 100 || cleanBase64.length > 650_000) continue;
+        const mime =
+          typeof item.mimeType === 'string' && ALLOWED_MIME_TYPES.has(item.mimeType)
+            ? item.mimeType
+            : 'image/jpeg';
+        const idx = typeof item.index === 'number' && Number.isInteger(item.index) ? item.index : i;
+        validIndices.push(idx);
+        inputBlocks.push({ type: 'text', text: `Foto índice ${idx}:` });
+        inputBlocks.push({ type: 'image', mime_type: mime, data: cleanBase64 });
+      }
+
+      if (validIndices.length === 0) {
+        return res.status(400).json({ error: 'Nenhuma imagem válida enviada.' });
+      }
+
+      const vehicleWord = isMoto ? 'moto' : 'carro';
+      const dashboardRule = isMoto
+        ? '- dashboardIndex: índice da foto do painel/guidão da moto (ou -1 se não houver foto do painel).'
+        : `- dashboardIndex: índice da foto do PAINEL INTEIRO do carro visto de dentro olhando para a frente — mostrando claramente o volante, o painel completo de ponta a ponta, o console central/multimídia e o câmbio.
+- REGRA CRÍTICA PARA dashboardIndex: NÃO escolha foto focada em bancos dianteiros ou bancos traseiros, NÃO escolha foto de porta/porta-malas/motor, e NÃO escolha foto fechada/close só do hodômetro/velocímetro (quilometragem) se existir uma foto aberta mostrando o painel inteiro + volante + multimídia/console! Só use close do velocímetro se não existir nenhuma foto do painel inteiro. Retorne -1 se nenhuma foto for de painel.`;
+
+      inputBlocks.push({
+        type: 'text',
+        text: `Analise VISUALMENTE cada imagem acima deste ${vehicleWord} à venda (ignore completamente qualquer ordem das fotos) e escolha os 3 melhores índices para o catálogo em PDF:
+- exterior1Index: índice da melhor foto EXTERNA (de fora do ${vehicleWord}, mostrando a carroceria inteira, de preferência frente 3/4 diagonal). NUNCA escolha foto interna, banco, painel, motor ou porta-malas.
+- exterior2Index: índice de uma SEGUNDA foto EXTERNA (de fora do ${vehicleWord}) tirada de um ÂNGULO DIFERENTE de exterior1Index (de preferência traseira 3/4 diagonal ou outro lado da carroceria). Deve ser diferente de exterior1Index. NUNCA escolha foto interna, banco, painel ou hodômetro. Retorne -1 se só houver 1 foto externa.
+${dashboardRule}
+Retorne APENAS o JSON com os índices exatos entre: [${validIndices.join(', ')}] (ou -1 quando não existir).`,
+      });
+
+      const schema = {
+        type: 'object',
+        properties: {
+          exterior1Index: {
+            type: 'integer',
+            description: 'Index of the best main exterior photo, or -1 if none.',
+          },
+          exterior2Index: {
+            type: 'integer',
+            description: 'Index of a second exterior photo from a different angle, or -1 if none.',
+          },
+          dashboardIndex: {
+            type: 'integer',
+            description:
+              'Index of the full dashboard photo (steering wheel + full dashboard + console), avoiding seats and close-up odometer, or -1 if none.',
+          },
+        },
+        required: ['exterior1Index', 'exterior2Index', 'dashboardIndex'],
+      };
+
+      let rawText = '';
+      let lastRateLimitErr: unknown = null;
+
+      for (const model of GEMINI_VISION_MODELS) {
+        try {
+          const interaction = await ai.interactions.create({
+            model,
+            input: inputBlocks,
+            store: false,
+            ...(model === 'gemini-4-hydrogen'
+              ? { generation_config: { thinking_level: 'low' as const } }
+              : {}),
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema,
+            },
+          });
+          rawText = (interaction.output_text || '').trim();
+          if (rawText) break;
+        } catch (err) {
+          if (isRateLimitError(err)) {
+            lastRateLimitErr = err;
+            continue;
+          }
+          throw err;
+        }
+      }
+
+      if (!rawText) {
+        if (lastRateLimitErr) {
+          throw new QuotaExceededError(extractRetryDelaySeconds(lastRateLimitErr));
+        }
+        return res.status(502).json({ error: 'Resposta vazia da análise visual das fotos.' });
+      }
+
+      const parsed = JSON.parse(rawText) as {
+        exterior1Index?: unknown;
+        exterior2Index?: unknown;
+        dashboardIndex?: unknown;
+      };
+
+      const validSet = new Set(validIndices);
+      const sanitizeIndex = (val: unknown): number => {
+        const n = typeof val === 'number' ? Math.trunc(val) : Number(val);
+        return Number.isInteger(n) && validSet.has(n) ? n : -1;
+      };
+
+      const exterior1Index = sanitizeIndex(parsed.exterior1Index);
+      let exterior2Index = sanitizeIndex(parsed.exterior2Index);
+      let dashboardIndex = sanitizeIndex(parsed.dashboardIndex);
+
+      if (exterior2Index === exterior1Index) exterior2Index = -1;
+      if (dashboardIndex === exterior1Index || dashboardIndex === exterior2Index) {
+        dashboardIndex = -1;
+      }
+
+      return res.json({
+        exterior1Index,
+        exterior2Index,
+        dashboardIndex,
+      });
+    } catch (error) {
+      if (error instanceof QuotaExceededError) {
+        return res.status(429).json({
+          error: error.message,
+          retryAfterSeconds: error.retryAfterSeconds,
+        });
+      }
+      console.error('Error in /api/catalog/select-photos:', error);
+      return res.status(500).json({
+        error: 'Não foi possível analisar as imagens do veículo agora.',
+      });
+    }
+  });
+
   app.get('/api/broker/auth-status', (_req, res) => {
     const envPin = process.env.BROKER_PANEL_PIN?.trim() || '';
     return res.json({

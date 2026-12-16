@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent 
 import {
   AlertCircle,
   Bike,
+  BookUser,
   Camera,
   Car,
   Check,
@@ -73,6 +74,7 @@ import {
   type StockImportProgress,
 } from '../utils/stockImport';
 import { BrokerAdStudio } from './BrokerAdStudio';
+import { BrokerContactsTab } from './BrokerContactsTab';
 import { BrokerProspectsTab } from './BrokerProspectsTab';
 import { PlateMaskEditorModal } from './PlateMaskEditorModal';
 import { VehicleImage } from './VehicleImage';
@@ -89,7 +91,8 @@ import {
   subscribeQuotaBlocked,
 } from '../utils/firebaseSync';
 import { buildVehicleCatalogPdf } from '../utils/catalogPdf';
-import { shareOrDownloadInstagramFiles, triggerBlobDownload } from '../utils/instagramPost';
+import { triggerBlobDownload } from '../utils/instagramPost';
+import { CatalogPdfPreviewModal } from './CatalogPdfPreviewModal';
 
 interface BrokerPanelViewProps {
   vehicles: Vehicle[];
@@ -113,6 +116,7 @@ interface BrokerPanelViewProps {
     }
   ) => void;
   onUpdateVehiclePhotos: (id: string, photos: VehiclePhoto[]) => void;
+  onUpdateCatalogPhotos?: (vehicleId: string, slotIds: string[], locked: boolean) => void;
   onDeleteVehicle?: (id: string) => void;
   onPreviewVehicle?: (vehicle: Vehicle) => void;
   onEnsureVehiclePhotos?: (vehicleId: string) => void | Promise<unknown>;
@@ -123,6 +127,8 @@ interface BrokerPanelViewProps {
     vehicles: Vehicle[],
     options?: { replacePhotosOnExisting?: boolean }
   ) => Promise<{ addedCount: number; updatedPhotosCount?: number; skippedDuplicates: number }>;
+  onCreateLead: (lead: Omit<BuyerLead, 'id' | 'createdAt' | 'stage'>) => void;
+  onDeleteLead?: (id: string) => void;
   onUpdateLeadStage: (id: string, stage: LeadStage) => void;
   onUpdateLeadApproval: (id: string, approvedBank: string, approvedInstallment: number) => void;
   onAddProspect: (prospect: Omit<SellerProspect, 'id' | 'createdAt'>) => void;
@@ -166,6 +172,7 @@ export function BrokerPanelView({
   onUpdateVehicleStatus,
   onUpdateVehicleCommission,
   onUpdateVehiclePhotos,
+  onUpdateCatalogPhotos,
   onDeleteVehicle,
   onPreviewVehicle,
   onEnsureVehiclePhotos,
@@ -173,6 +180,8 @@ export function BrokerPanelView({
   onClearPendingCloudSync,
   onAddVehicleManually,
   onImportVehicles,
+  onCreateLead,
+  onDeleteLead,
   onUpdateLeadStage,
   onUpdateLeadApproval,
   onAddProspect,
@@ -248,10 +257,11 @@ export function BrokerPanelView({
   const [editLeadInstallment, setEditLeadInstallment] = useState('');
   const [copiedLeadId, setCopiedLeadId] = useState<string | null>(null);
 
-  // Settings, Photo Gallery, Plate Masking & Manual Vehicle Modals
+  // Settings, Photo Gallery, Plate Masking, Catalog Preview & Manual Vehicle Modals
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsDraft, setSettingsDraft] = useState<BrokerProfile>(profile);
   const [addCarOpen, setAddCarOpen] = useState(false);
+  const [catalogPreviewOpen, setCatalogPreviewOpen] = useState(false);
   const [viewingPhotosVehicleId, setViewingPhotosVehicleId] = useState<string | null>(null);
   const [photoPrivacyView, setPhotoPrivacyView] = useState<'public' | 'original'>('public');
   const [plateEditorTarget, setPlateEditorTarget] = useState<{
@@ -423,6 +433,16 @@ export function BrokerPanelView({
     if (leadFilter === 'all') return leads;
     return leads.filter((l) => l.stage === leadFilter);
   }, [leads, leadFilter]);
+
+  const uniqueContactsCount = useMemo(() => {
+    const keys = new Set<string>();
+    for (const l of leads) {
+      const digits = (l.phone || '').replace(/\D/g, '');
+      if (digits.length >= 8) keys.add(digits);
+      else if ((l.name || '').trim()) keys.add(`lead:${l.id}`);
+    }
+    return keys.size;
+  }, [leads]);
 
   const viewingPhotosVehicle = useMemo(
     () => vehicles.find((v) => v.id === viewingPhotosVehicleId) ?? null,
@@ -895,18 +915,10 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleGenerateCatalogPdf = async () => {
+  const getCatalogPdfSelection = () => {
     const filteredPublished = filteredVehicles.filter((v) => v.status === 'published');
     const allPublished = vehicles.filter((v) => v.status === 'published');
     const targetList = filteredPublished.length > 0 ? filteredPublished : allPublished;
-
-    if (targetList.length === 0) {
-      setImportNotice({
-        tone: 'error',
-        message: 'Nenhum veículo publicado no estoque para gerar o catálogo em PDF.',
-      });
-      return;
-    }
 
     const filterParts: string[] = [];
     if (vehicleTypeFilter === 'cars') filterParts.push('Somente Carros');
@@ -918,6 +930,36 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
       filterParts.push(`Busca: ${inventorySearch.trim()}`);
     }
 
+    return {
+      targetList,
+      filterLabel: filterParts.join(' · ') || undefined,
+    };
+  };
+
+  const handleOpenCatalogPreview = () => {
+    const { targetList } = getCatalogPdfSelection();
+    if (targetList.length === 0) {
+      setImportNotice({
+        tone: 'error',
+        message: 'Nenhum veículo publicado no estoque para exibir no catálogo em PDF.',
+      });
+      return;
+    }
+    setImportNotice(null);
+    setCatalogPreviewOpen(true);
+  };
+
+  const handleGenerateCatalogPdf = async () => {
+    const { targetList, filterLabel } = getCatalogPdfSelection();
+
+    if (targetList.length === 0) {
+      setImportNotice({
+        tone: 'error',
+        message: 'Nenhum veículo publicado no estoque para gerar o catálogo em PDF.',
+      });
+      return;
+    }
+
     setIsGeneratingPdf(true);
     setPdfProgress({ done: 0, total: targetList.length });
     setImportNotice(null);
@@ -926,35 +968,17 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
       const { file, pageCount, vehicleCount } = await buildVehicleCatalogPdf({
         vehicles: targetList,
         profile,
-        filterLabel: filterParts.join(' · ') || undefined,
+        filterLabel,
+        onEnsureVehiclePhotos,
         onProgress: (done, total) => setPdfProgress({ done, total }),
       });
 
-      const shareCaption = `Catálogo atualizado — ${profile.brandName} (${vehicleCount} veículos). Clique no botão do WhatsApp dentro do veículo desejado para atendimento: ${profile.whatsappNumber}`;
-      const shared = await shareOrDownloadInstagramFiles({
-        files: [file],
-        caption: shareCaption,
-        title: `Catálogo de Veículos — ${profile.brandName}`,
-      });
+      triggerBlobDownload(file, file.name);
 
-      if (shared.mode === 'downloaded') {
-        // Trigger ensures clean browser download even if user closed share
-        setImportNotice({
-          tone: 'success',
-          message: `Catálogo em PDF baixado com ${vehicleCount} veículo(s) (${pageCount} páginas)! Envie nos grupos de WhatsApp ou Facebook.`,
-        });
-      } else if (shared.mode === 'shared') {
-        setImportNotice({
-          tone: 'success',
-          message: `Catálogo em PDF (${vehicleCount} veículos · ${pageCount} páginas) enviado para compartilhamento!`,
-        });
-      } else {
-        triggerBlobDownload(file, file.name);
-        setImportNotice({
-          tone: 'success',
-          message: `Catálogo em PDF baixado com ${vehicleCount} veículo(s) (${pageCount} páginas)!`,
-        });
-      }
+      setImportNotice({
+        tone: 'success',
+        message: `Catálogo em PDF baixado (${vehicleCount} veículos · ${pageCount} páginas)! Agora é só enviar no WhatsApp ou grupos do Facebook.`,
+      });
     } catch (err) {
       setImportNotice({
         tone: 'error',
@@ -2357,8 +2381,9 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           [
             { id: 'estoque', label: `Estoque e Comissões (${vehicles.length})` },
             { id: 'anuncios', label: 'Instagram e Anúncios' },
-            { id: 'captacao', label: `Captação de Particulares (${prospects.length})` },
+            { id: 'contatos', label: `Captador de Contatos (${uniqueContactsCount})` },
             { id: 'leads', label: `Leads e Financiamentos (${leads.length})` },
+            { id: 'captacao', label: `Captação de Particulares (${prospects.length})` },
           ] as { id: BrokerTab; label: string }[]
         ).map((tab) => (
           <button
@@ -2372,6 +2397,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
             }`}
           >
             {tab.id === 'anuncios' && <Instagram className="w-3.5 h-3.5 text-pink-600" />}
+            {tab.id === 'contatos' && <BookUser className="w-3.5 h-3.5 text-emerald-700" />}
             {tab.label}
           </button>
         ))}
@@ -2419,6 +2445,14 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  onClick={handleOpenCatalogPreview}
+                  className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[42px] text-xs sm:text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Eye className="w-4 h-4" />
+                  Ver Catálogo
+                </button>
+                <button
+                  type="button"
                   disabled={isGeneratingPdf}
                   onClick={handleGenerateCatalogPdf}
                   className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[42px] text-xs sm:text-sm font-bold text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
@@ -2427,13 +2461,13 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     <>
                       <Loader2 className="w-4 h-4 animate-spin text-emerald-700" />
                       {pdfProgress
-                        ? `Gerando PDF (${pdfProgress.done}/${pdfProgress.total})...`
-                        : 'Gerando PDF...'}
+                        ? `Baixando PDF (${pdfProgress.done}/${pdfProgress.total})...`
+                        : 'Baixando PDF...'}
                     </>
                   ) : (
                     <>
-                      <FileText className="w-4 h-4 text-emerald-700" />
-                      Catálogo PDF (WhatsApp)
+                      <Download className="w-4 h-4 text-emerald-700" />
+                      Baixar PDF
                     </>
                   )}
                 </button>
@@ -3401,6 +3435,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           initialChannel={adStudioChannel}
           brokerSessionToken={brokerSessionToken}
           onEnsureVehiclePhotos={onEnsureVehiclePhotos}
+          onUpdateCatalogPhotos={onUpdateCatalogPhotos}
           onBackToInventory={() => setActiveTab('estoque')}
         />
       )}
@@ -3412,6 +3447,16 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           profile={profile}
           onAddProspect={onAddProspect}
           onUpdateProspectStatus={onUpdateProspectStatus}
+        />
+      )}
+
+      {/* TAB 3.5: CAPTURED CONTACTS DIRECTORY */}
+      {activeTab === 'contatos' && (
+        <BrokerContactsTab
+          leads={leads}
+          profile={profile}
+          onCreateLead={onCreateLead}
+          onDeleteLead={onDeleteLead}
         />
       )}
 
@@ -5159,6 +5204,16 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           onClose={() => setPlateEditorTarget(null)}
         />
       )}
+      {/* In-app Catalog PDF Preview Modal (inspect before downloading/sharing) */}
+      <CatalogPdfPreviewModal
+        isOpen={catalogPreviewOpen}
+        vehicles={getCatalogPdfSelection().targetList}
+        profile={profile}
+        filterLabel={getCatalogPdfSelection().filterLabel}
+        onEnsureVehiclePhotos={onEnsureVehiclePhotos}
+        onUpdateCatalogPhotos={onUpdateCatalogPhotos}
+        onClose={() => setCatalogPreviewOpen(false)}
+      />
     </div>
   );
 }

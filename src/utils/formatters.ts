@@ -227,12 +227,100 @@ export function downloadLeadVCard(lead: BuyerLead): void {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 
+  const noteParts = [lead.operationType, lead.vehicleTitle];
+  if (lead.downPayment > 0) noteParts.push(`Entrada: ${formatBRL(lead.downPayment)}`);
+  if (lead.cpf && lead.cpf !== 'Não informado') noteParts.push(`CPF: ${lead.cpf}`);
+
   downloadVCard({
     fullName: `${lead.name} (Cliente Veículo)`,
     phone: lead.phone,
-    note: `${lead.operationType} · ${lead.vehicleTitle} · Entrada: ${formatBRL(lead.downPayment)} · CPF: ${lead.cpf}`,
-    fileName: `lead-${safeName || 'cliente'}.vcf`,
+    note: noteParts.filter(Boolean).join(' · '),
+    fileName: `contato-${safeName || 'cliente'}.vcf`,
   });
+}
+
+export interface ExportableContact {
+  name: string;
+  phone: string;
+  cpf?: string;
+  vehicleTitle: string;
+  channelLabel: string;
+  interactionsCount: number;
+  lastContactLabel: string;
+  notes?: string;
+}
+
+export function downloadContactsVCard(
+  contacts: ExportableContact[],
+  brandName: string
+): void {
+  if (contacts.length === 0) return;
+  const blocks = contacts.map((contact) => {
+    const cleanDigits = sanitizePhone(contact.phone);
+    const internationalPhone = `+${cleanDigits}`;
+    const noteParts = [
+      `Interesse: ${contact.vehicleTitle}`,
+      `Origem: ${contact.channelLabel}`,
+      contact.cpf && contact.cpf !== 'Não informado' ? `CPF: ${contact.cpf}` : '',
+    ].filter(Boolean);
+
+    return [
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      `N:;${escapeVCardValue(contact.name)};;;`,
+      `FN:${escapeVCardValue(`${contact.name} (Simulação)`)}`,
+      `ORG:${escapeVCardValue(brandName)}`,
+      `TEL;TYPE=CELL,VOICE:${internationalPhone}`,
+      `NOTE:${escapeVCardValue(noteParts.join(' · '))}`,
+      'END:VCARD',
+    ].join('\r\n');
+  });
+
+  const vcardContent = `${blocks.join('\r\n')}\r\n`;
+  const blob = new Blob([vcardContent], { type: 'text/vcard;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `contatos-simulacao-${new Date().toISOString().slice(0, 10)}.vcf`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function downloadContactsCsv(contacts: ExportableContact[]): void {
+  if (contacts.length === 0) return;
+  const escapeCsv = (val: string) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+  const header = [
+    'Nome',
+    'WhatsApp / Telefone',
+    'CPF',
+    'Último Veículo de Interesse',
+    'Origem',
+    'Simulações',
+    'Último Contato',
+    'Observações',
+  ];
+  const rows = contacts.map((c) => [
+    escapeCsv(c.name),
+    escapeCsv(c.phone),
+    escapeCsv(c.cpf && c.cpf !== 'Não informado' ? c.cpf : ''),
+    escapeCsv(c.vehicleTitle),
+    escapeCsv(c.channelLabel),
+    String(c.interactionsCount),
+    escapeCsv(c.lastContactLabel),
+    escapeCsv(c.notes || ''),
+  ]);
+  const csvContent = `\uFEFF${[header.map(escapeCsv).join(';'), ...rows.map((r) => r.join(';'))].join('\r\n')}`;
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `contatos-simulacao-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export type AdChannel = 'marketplace' | 'instagram' | 'whatsapp_grupo' | 'whatsapp_status';

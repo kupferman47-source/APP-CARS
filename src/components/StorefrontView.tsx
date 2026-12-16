@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Banknote, Check, FileText, Link2, Loader2, Search, Share2, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowRight, Banknote, Check, Eye, Link2, Search, Share2, SlidersHorizontal, X } from 'lucide-react';
 import type { AppSection, BodyType, BrokerProfile, Vehicle } from '../types';
 import { HERO_IMAGE_PATH } from '../data/initialData';
 import {
@@ -13,14 +13,15 @@ import {
   formatMileage,
   formatNegotiationSummary,
 } from '../utils/formatters';
-import { buildVehicleCatalogPdf } from '../utils/catalogPdf';
-import { shareOrDownloadInstagramFiles } from '../utils/instagramPost';
+import { CatalogPdfPreviewModal } from './CatalogPdfPreviewModal';
 import { VehicleImage } from './VehicleImage';
 
 interface StorefrontViewProps {
   vehicles: Vehicle[];
   profile: BrokerProfile;
   onSelectVehicle: (vehicle: Vehicle) => void;
+  onEnsureVehiclePhotos?: (vehicleId: string) => void | Promise<unknown>;
+  onUpdateCatalogPhotos?: (vehicleId: string, slotIds: string[], locked: boolean) => void;
   onNavigate: (section: AppSection) => void;
 }
 
@@ -46,6 +47,8 @@ export function StorefrontView({
   vehicles,
   profile,
   onSelectVehicle,
+  onEnsureVehiclePhotos,
+  onUpdateCatalogPhotos,
   onNavigate,
 }: StorefrontViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -54,8 +57,20 @@ export function StorefrontView({
   const [customMaxPrice, setCustomMaxPrice] = useState<string>('');
   const [sortBy, setSortBy] = useState<SortOption>('recentes');
   const [copiedVehicleId, setCopiedVehicleId] = useState<string | null>(null);
-  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
-  const [pdfProgress, setPdfProgress] = useState<{ done: number; total: number } | null>(null);
+  const [openedFromDirectLink] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const path = window.location.pathname.toLowerCase();
+    const params = new URLSearchParams(window.location.search);
+    const hash = window.location.hash.toLowerCase();
+    return (
+      path === '/catalogo' ||
+      path.startsWith('/catalogo/') ||
+      params.get('catalogo') === '1' ||
+      params.has('catalogo') ||
+      hash === '#catalogo'
+    );
+  });
+  const [catalogPreviewOpen, setCatalogPreviewOpen] = useState<boolean>(() => openedFromDirectLink);
 
   const activeMaxPrice = useMemo(() => {
     if (!maxPricePreset) return null;
@@ -116,35 +131,18 @@ export function StorefrontView({
     return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [publishedVehicles, searchQuery, bodyFilter, activeMaxPrice, sortBy]);
 
-  const handleExportStorefrontPdf = async () => {
-    const target = filteredVehicles.length > 0 ? filteredVehicles : publishedVehicles;
-    if (target.length === 0) return;
+  const catalogPreviewVehicles = useMemo(
+    () => (filteredVehicles.length > 0 ? filteredVehicles : publishedVehicles),
+    [filteredVehicles, publishedVehicles]
+  );
 
+  const catalogFilterLabel = useMemo(() => {
     const filterParts: string[] = [];
     if (bodyFilter !== 'Todos') filterParts.push(bodyFilter);
     if (activeMaxPrice !== null) filterParts.push(`Até ${formatBRL(activeMaxPrice)}`);
     if (searchQuery.trim()) filterParts.push(`Busca: ${searchQuery.trim()}`);
-
-    setIsGeneratingPdf(true);
-    setPdfProgress({ done: 0, total: target.length });
-    try {
-      const { file, vehicleCount } = await buildVehicleCatalogPdf({
-        vehicles: target,
-        profile,
-        filterLabel: filterParts.join(' · ') || undefined,
-        onProgress: (done, total) => setPdfProgress({ done, total }),
-      });
-
-      await shareOrDownloadInstagramFiles({
-        files: [file],
-        caption: `Catálogo atualizado — ${profile.brandName} (${vehicleCount} veículos). Clique no botão do WhatsApp dentro do veículo desejado para falar comigo: ${profile.whatsappNumber}`,
-        title: `Catálogo de Veículos — ${profile.brandName}`,
-      });
-    } finally {
-      setIsGeneratingPdf(false);
-      setPdfProgress(null);
-    }
-  };
+    return filterParts.join(' · ') || undefined;
+  }, [bodyFilter, activeMaxPrice, searchQuery]);
 
   return (
     <div className="space-y-8 sm:space-y-12 lg:space-y-16 pb-10 lg:pb-20">
@@ -351,22 +349,12 @@ export function StorefrontView({
                 {publishedVehicles.length > 0 && (
                   <button
                     type="button"
-                    disabled={isGeneratingPdf}
-                    onClick={handleExportStorefrontPdf}
-                    title="Gerar catálogo em PDF com fotos, descrições e botão WhatsApp"
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-bold text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                    onClick={() => setCatalogPreviewOpen(true)}
+                    title="Ver prévia do catálogo em PDF com fotos, descrições e botão WhatsApp antes de baixar"
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition-colors whitespace-nowrap cursor-pointer"
                   >
-                    {isGeneratingPdf ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700 shrink-0" />
-                        {pdfProgress ? `PDF ${pdfProgress.done}/${pdfProgress.total}` : 'PDF...'}
-                      </>
-                    ) : (
-                      <>
-                        <FileText className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                        Catálogo PDF
-                      </>
-                    )}
+                    <Eye className="w-3.5 h-3.5 shrink-0" />
+                    Ver Catálogo
                   </button>
                 )}
               </div>
@@ -548,6 +536,30 @@ export function StorefrontView({
           </div>
         </div>
       </section>
+      <CatalogPdfPreviewModal
+        isOpen={catalogPreviewOpen}
+        vehicles={catalogPreviewVehicles}
+        profile={profile}
+        filterLabel={catalogFilterLabel}
+        readOnly
+        defaultViewMode={openedFromDirectLink ? 'all' : 'single'}
+        onEnsureVehiclePhotos={onEnsureVehiclePhotos}
+        onUpdateCatalogPhotos={onUpdateCatalogPhotos}
+        onClose={() => {
+          setCatalogPreviewOpen(false);
+          try {
+            const url = new URL(window.location.href);
+            if (url.pathname.toLowerCase().startsWith('/catalogo') || url.searchParams.has('catalogo')) {
+              url.pathname = '/';
+              url.searchParams.delete('catalogo');
+              url.hash = '';
+              window.history.replaceState({}, '', url.toString());
+            }
+          } catch {
+            // Ignore history API restrictions
+          }
+        }}
+      />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { AlertCircle, Bike, Car, Check, MessageCircle, UserPlus } from 'lucide-react';
 import type {
   BrokerProfile,
@@ -76,6 +76,9 @@ export function FinancingView({
   const [formError, setFormError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [contactSaved, setContactSaved] = useState(false);
+  const capturedSignatureRef = useRef<string | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const phoneInputRef = useRef<HTMLInputElement | null>(null);
 
   const selectedVehicle =
     publishedVehicles.find((v) => v.id === selectedVehicleId) ?? null;
@@ -171,6 +174,9 @@ export function FinancingView({
     const tradeInNotePrefix =
       !isRefinancing && hasTradeIn ? `Entrada com ${tradeInSummaryText}. ` : '';
 
+    const phoneDigits = buyerPhone.replace(/\D/g, '');
+    capturedSignatureRef.current = `${vehicleTitle}:${phoneDigits}:form`;
+
     onCreateLead({
       name: buyerName.trim(),
       cpf: buyerCpf.trim(),
@@ -189,6 +195,8 @@ export function FinancingView({
       tradeInKind: !isRefinancing && hasTradeIn ? tradeInKind : undefined,
       tradeInValue:
         !isRefinancing && hasTradeIn && parsedTradeInValue > 0 ? parsedTradeInValue : undefined,
+      captureChannel: 'formulario_financiamento',
+      capturedAt: new Date().toISOString(),
       notes:
         notes.trim() ||
         (isRefinancing
@@ -198,6 +206,57 @@ export function FinancingView({
             : `${tradeInNotePrefix}Pré-análise enviada com entrada de ${downPaymentPercent}% (base recomendada de 30%+).`),
     });
     setSubmitted(true);
+  };
+
+  const handleWhatsAppClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    const cleanName = buyerName.trim();
+    const phoneDigits = buyerPhone.replace(/\D/g, '');
+    if (cleanName.length < 2) {
+      e.preventDefault();
+      setFormError('Digite seu nome completo e seu WhatsApp acima para enviar a simulação.');
+      nameInputRef.current?.focus();
+      nameInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    if (phoneDigits.length < 10) {
+      e.preventDefault();
+      setFormError('Digite seu número de WhatsApp com DDD acima para enviar a simulação.');
+      phoneInputRef.current?.focus();
+      phoneInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    setFormError(null);
+
+    const sig = `${vehicleTitle}:${phoneDigits}`;
+    if (!capturedSignatureRef.current || !capturedSignatureRef.current.startsWith(sig)) {
+      capturedSignatureRef.current = `${sig}:wa`;
+      const tradeInNotePrefix =
+        !isRefinancing && hasTradeIn ? `Entrada com ${tradeInSummaryText}. ` : '';
+      onCreateLead({
+        name: cleanName,
+        cpf: buyerCpf.trim() || 'Não informado',
+        birthDate: buyerBirthDate.trim() || 'Não informada',
+        phone: buyerPhone.trim(),
+        operationType,
+        vehicleId: isRefinancing ? null : selectedVehicle?.id ?? null,
+        vehicleTitle,
+        vehiclePrice,
+        downPayment: clampedDownPayment,
+        financedAmount,
+        months,
+        hasCnh,
+        incomeProfile,
+        hasTradeIn: isRefinancing ? false : hasTradeIn,
+        tradeInKind: !isRefinancing && hasTradeIn ? tradeInKind : undefined,
+        tradeInValue:
+          !isRefinancing && hasTradeIn && parsedTradeInValue > 0 ? parsedTradeInValue : undefined,
+        captureChannel: 'whatsapp_financiamento',
+        capturedAt: new Date().toISOString(),
+        notes:
+          notes.trim() ||
+          `${tradeInNotePrefix}Simulação enviada pelo WhatsApp na página de financiamento (${months}x · entrada ${downPaymentPercent}%).`,
+      });
+    }
   };
 
   return (
@@ -638,6 +697,7 @@ export function FinancingView({
                 </label>
                 <input
                   id="f-name"
+                  ref={nameInputRef}
                   type="text"
                   required
                   value={buyerName}
@@ -699,6 +759,7 @@ export function FinancingView({
                 </label>
                 <input
                   id="f-phone"
+                  ref={phoneInputRef}
                   type="tel"
                   inputMode="tel"
                   required
@@ -825,12 +886,24 @@ export function FinancingView({
                 </div>
               )}
 
-              <button
-                type="submit"
-                className="w-full py-3.5 px-4 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors cursor-pointer"
-              >
-                Enviar para simulação grátis
-              </button>
+              <div className="space-y-2">
+                <button
+                  type="submit"
+                  className="w-full py-3.5 px-4 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors cursor-pointer"
+                >
+                  Enviar para simulação grátis
+                </button>
+                <a
+                  href={buildWhatsAppHref(profile.whatsappNumber, whatsappText)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={handleWhatsAppClick}
+                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 py-3 px-4 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition-colors"
+                >
+                  <MessageCircle className="w-4 h-4 shrink-0" />
+                  Enviar simulação no WhatsApp
+                </a>
+              </div>
             </form>
           )}
         </div>

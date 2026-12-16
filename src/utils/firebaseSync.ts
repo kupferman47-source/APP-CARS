@@ -312,7 +312,48 @@ async function prepareVehicleAndGalleryDocs(vehicle: Vehicle): Promise<{
     data: { slotId: string; label: string; dataUrl: string; order: number };
   }> = [];
 
-  const photosToStore = rawPhotos.slice(0, MAX_CLOUD_PHOTOS_PER_VEHICLE);
+  // Prioritize the 3 catalog photos (Externa 1, Externa 2, Painel inteiro) inside the 4-photo cloud budget
+  // so mobile devices and reloads ALWAYS have the full dashboard photo and 2 exterior angles.
+  const prioritizedPhotos: VehiclePhoto[] = [];
+  const addedUrls = new Set<string>();
+  const addIfNew = (photo: VehiclePhoto | undefined) => {
+    if (!photo || !photo.dataUrl || addedUrls.has(photo.dataUrl)) return;
+    addedUrls.add(photo.dataUrl);
+    prioritizedPhotos.push(photo);
+  };
+
+  if (Array.isArray(baseVehicle.catalogPhotoSlotIds) && baseVehicle.catalogPhotoSlotIds.length > 0) {
+    for (const sid of baseVehicle.catalogPhotoSlotIds) {
+      const target = rawPhotos.find(
+        (p) => (p.slotId || '').toLowerCase() === String(sid || '').toLowerCase()
+      );
+      addIfNew(target);
+    }
+  } else if (rawPhotos.length > MAX_CLOUD_PHOTOS_PER_VEHICLE) {
+    // Always include cover (0), a different exterior angle, and a full dashboard photo (if labeled)
+    addIfNew(rawPhotos[0]);
+    const fullDash = rawPhotos.find((p) => {
+      const meta = `${p.slotId || ''} ${p.label || ''}`.toLowerCase();
+      return (
+        /painel|volante|multim[ií]dia|cockpit|console/i.test(meta) &&
+        !/hod[oô]metro|od[oô]metro|veloc[ií]metro|quilometragem|instrumentos|\bkm\b/i.test(meta)
+      );
+    });
+    const rearOrOtherExt = rawPhotos.find((p, idx) => {
+      if (idx === 0) return false;
+      const meta = `${p.slotId || ''} ${p.label || ''}`.toLowerCase();
+      return /traseir|lateral|dianteira-direita|3\/4/i.test(meta);
+    });
+    addIfNew(rearOrOtherExt);
+    addIfNew(fullDash);
+  }
+
+  for (const p of rawPhotos) {
+    if (prioritizedPhotos.length >= MAX_CLOUD_PHOTOS_PER_VEHICLE) break;
+    addIfNew(p);
+  }
+
+  const photosToStore = prioritizedPhotos.slice(0, MAX_CLOUD_PHOTOS_PER_VEHICLE);
   for (let i = 0; i < photosToStore.length; i++) {
     const p = photosToStore[i];
     const url = typeof p?.dataUrl === 'string' ? p.dataUrl : '';
@@ -643,6 +684,16 @@ export async function saveLeadToCloud(lead: BuyerLead): Promise<void> {
   }
 }
 
+export async function deleteLeadFromCloud(leadId: string): Promise<void> {
+  if (!db || !leadId || isFirestoreQuotaBlocked()) return;
+  try {
+    await deleteDoc(doc(db, 'leads', leadId));
+  } catch (err) {
+    if (isQuotaExhaustedError(err)) markFirestoreQuotaBlocked();
+    console.warn('Failed to delete lead from Firestore:', err);
+  }
+}
+
 export async function batchSaveLeadsToCloud(leads: BuyerLead[]): Promise<void> {
   if (!db || leads.length === 0 || isFirestoreQuotaBlocked()) return;
   try {
@@ -660,7 +711,7 @@ export async function batchSaveLeadsToCloud(leads: BuyerLead[]): Promise<void> {
 export function subscribeToCloudLeads(onUpdate: (leads: BuyerLead[]) => void): () => void {
   if (!db) return () => {};
   try {
-    const q = query(collection(db, 'leads'), limit(100));
+    const q = query(collection(db, 'leads'), limit(150));
     return onSnapshot(
       q,
       (snapshot) => {

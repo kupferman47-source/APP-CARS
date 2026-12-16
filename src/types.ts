@@ -16,7 +16,7 @@ export type ProspectSource = 'Marketplace' | 'OLX' | 'Instagram' | 'Indicação'
 
 export type AppSection = 'vitrine' | 'vender' | 'financiamento' | 'painel';
 
-export type BrokerTab = 'estoque' | 'anuncios' | 'captacao' | 'leads';
+export type BrokerTab = 'estoque' | 'anuncios' | 'captacao' | 'leads' | 'contatos';
 
 export interface VehiclePhoto {
   slotId: string;
@@ -57,6 +57,10 @@ export interface Vehicle {
   tradeInMaxValue?: number;
   hasCloudGallery?: boolean;
   cloudGalleryLoaded?: boolean;
+  /** Ordered slotIds for the 3 catalog PDF photos: [Externa 1, Externa 2, Painel inteiro] */
+  catalogPhotoSlotIds?: string[];
+  /** True when the broker manually chose/locked the 3 catalog photos in preview */
+  catalogPhotosLocked?: boolean;
   createdAt: string;
 }
 
@@ -65,6 +69,13 @@ export type IncomeProfile = 'CLT' | 'Autônomo / MEI' | 'Empresário' | 'Aposent
 export type CreditOperationType = 'Financiamento' | 'Refinanciamento';
 
 export type BuyerTradeInKind = 'Carro' | 'Moto';
+
+export type LeadCaptureChannel =
+  | 'whatsapp_vitrine'
+  | 'formulario_vitrine'
+  | 'whatsapp_financiamento'
+  | 'formulario_financiamento'
+  | 'manual';
 
 export interface BuyerLead {
   id: string;
@@ -88,6 +99,8 @@ export interface BuyerLead {
   approvedInstallment?: number;
   stage: LeadStage;
   notes: string;
+  captureChannel?: LeadCaptureChannel;
+  capturedAt?: string;
   createdAt: string;
 }
 

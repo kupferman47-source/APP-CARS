@@ -10,7 +10,12 @@
         "model": { "type": "string" },
         "year": { "type": "number" },
         "status": { "type": "string" },
-        "hasCloudGallery": { "type": "boolean" }
+        "hasCloudGallery": { "type": "boolean" },
+        "catalogPhotoSlotIds": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "catalogPhotosLocked": { "type": "boolean" }
       }
     },
     "VehiclePhotoDoc": {
@@ -26,12 +31,14 @@
     },
     "BuyerLead": {
       "title": "BuyerLead",
-      "description": "Financing simulation inquiry lead",
+      "description": "Financing simulation inquiry lead and captured buyer contact",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
         "name": { "type": "string" },
-        "phone": { "type": "string" }
+        "phone": { "type": "string" },
+        "captureChannel": { "type": "string" },
+        "capturedAt": { "type": "string" }
       }
     },
     "SellerProspect": {
