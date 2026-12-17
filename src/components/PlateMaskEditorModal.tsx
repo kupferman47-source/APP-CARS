@@ -460,17 +460,17 @@ export function PlateMaskEditorModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 shadow-2xl overflow-hidden max-h-[94dvh] flex flex-col"
+        className="w-full max-w-3xl bg-[#121215] rounded-t-2xl sm:rounded-xl border border-zinc-800 shadow-2xl overflow-hidden max-h-[94dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-zinc-800 flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
-            <p className="text-xs font-medium text-blue-700 flex items-center gap-1.5">
+            <p className="text-xs font-medium text-blue-400 flex items-center gap-1.5">
               <Shield className="w-3.5 h-3.5 shrink-0" />
               Ocultar placas e telefones para clientes (original fica salvo só para você)
             </p>
-            <h3 id="plate-mask-title" className="font-display text-base sm:text-lg font-bold text-slate-950 truncate mt-0.5">
+            <h3 id="plate-mask-title" className="font-display text-base sm:text-lg font-bold text-white truncate mt-0.5">
               {vehicleTitle} — {photo.label}
             </h3>
           </div>
@@ -478,7 +478,7 @@ export function PlateMaskEditorModal({
             type="button"
             onClick={onClose}
             aria-label="Fechar editor de privacidade"
-            className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 shrink-0 cursor-pointer"
+            className="w-9 h-9 rounded-lg flex items-center justify-center text-zinc-400 hover:bg-zinc-900 shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -487,14 +487,14 @@ export function PlateMaskEditorModal({
         {/* Interactive Image Area */}
         <div className="p-4 sm:p-6 overflow-y-auto space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            <div className="inline-flex items-center gap-1 p-1 bg-zinc-900 rounded-lg">
               <button
                 type="button"
                 onClick={() => setMaskMode('blur')}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                   maskMode === 'blur'
-                    ? 'bg-white text-slate-950 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-950'
+                    ? 'bg-zinc-700 text-white'
+                    : 'text-zinc-400 hover:text-white'
                 }`}
               >
                 Borrar contato / faixa
@@ -505,7 +505,7 @@ export function PlateMaskEditorModal({
                 className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                   maskMode === 'solid'
                     ? 'bg-slate-950 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-950'
+                    : 'text-zinc-400 hover:text-white'
                 }`}
               >
                 Placa Daniel ({platePhoneText})
@@ -516,7 +516,7 @@ export function PlateMaskEditorModal({
               type="button"
               disabled={isDetecting}
               onClick={handleAutoDetect}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-400 bg-blue-950/60 hover:bg-blue-900/60 border border-blue-800/80 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
             >
               {isDetecting ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -527,7 +527,7 @@ export function PlateMaskEditorModal({
             </button>
           </div>
 
-          <p className="text-[11px] text-slate-500">
+          <p className="text-[11px] text-zinc-400">
             Arraste sobre a placa ou ajuste os 4 cantos brancos para encaixar exatamente no ângulo do para-choque.
           </p>
 
@@ -621,25 +621,25 @@ export function PlateMaskEditorModal({
           </div>
 
           {statusMsg && (
-            <p className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+            <p className="text-xs font-medium text-emerald-300 bg-emerald-950/60 border border-emerald-800/80 rounded-lg px-3 py-2">
               {statusMsg}
             </p>
           )}
           {errorMsg && (
-            <p className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+            <p className="text-xs font-medium text-red-400 bg-red-950/60 border border-red-800/80 rounded-lg px-3 py-2">
               {errorMsg}
             </p>
           )}
         </div>
 
         {/* Footer Actions */}
-        <div className="px-4 sm:px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="px-4 sm:px-6 py-3.5 border-t border-zinc-800 bg-zinc-900/80 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={rects.length === 0}
               onClick={() => setRects((prev) => prev.slice(0, -1))}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-40 rounded-lg cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-300 bg-[#121215] border border-zinc-700 hover:bg-zinc-900 disabled:opacity-40 rounded-lg cursor-pointer"
             >
               <Undo2 className="w-3.5 h-3.5" />
               Desfazer
@@ -648,7 +648,7 @@ export function PlateMaskEditorModal({
               <button
                 type="button"
                 onClick={onRestoreOriginal}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-600 hover:text-red-700 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-400 hover:text-red-400 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Restaurar original
@@ -660,7 +660,7 @@ export function PlateMaskEditorModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer"
+              className="px-3.5 py-2 text-xs font-semibold text-zinc-300 bg-[#121215] border border-zinc-700 hover:bg-zinc-900 rounded-lg cursor-pointer"
             >
               Cancelar
             </button>

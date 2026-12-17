@@ -155,17 +155,17 @@ interface FipeLookupCandidate {
 }
 
 const VEHICLE_STATUS_LABEL: Record<VehicleStatus, { label: string; className: string }> = {
-  pending: { label: 'Pendente de aprovação', className: 'text-amber-700' },
-  published: { label: 'Publicado na vitrine', className: 'text-emerald-700' },
-  sold: { label: 'Vendido', className: 'text-slate-500' },
+  pending: { label: 'Pendente de aprovação', className: 'text-amber-400' },
+  published: { label: 'Publicado na vitrine', className: 'text-emerald-400' },
+  sold: { label: 'Vendido', className: 'text-zinc-400' },
 };
 
 const LEAD_STAGE_LABEL: Record<LeadStage, { label: string; className: string }> = {
-  novo: { label: 'Novo lead', className: 'text-blue-700' },
-  simulacao: { label: 'Simulação enviada', className: 'text-slate-700' },
-  aprovado: { label: 'Crédito aprovado', className: 'text-emerald-700' },
-  visita: { label: 'Visita agendada', className: 'text-amber-700' },
-  fechado: { label: 'Venda fechada', className: 'text-emerald-800' },
+  novo: { label: 'Novo lead', className: 'text-blue-400' },
+  simulacao: { label: 'Simulação enviada', className: 'text-zinc-300' },
+  aprovado: { label: 'Crédito aprovado', className: 'text-emerald-400' },
+  visita: { label: 'Visita agendada', className: 'text-amber-400' },
+  fechado: { label: 'Venda fechada', className: 'text-emerald-300' },
 };
 
 const BROKER_SESSION_STORAGE_KEY = 'paraiso_broker_session_token_v1';
@@ -2071,15 +2071,15 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
   if (!isUnlocked) {
     return (
       <div className="max-w-md mx-auto px-4 py-14 sm:py-20">
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-xs space-y-6">
+        <div className="bg-[#121215] border border-zinc-800 rounded-2xl p-6 sm:p-8 shadow-xs space-y-6">
           <div className="flex flex-col items-center text-center space-y-2.5">
             <div className="w-12 h-12 rounded-xl bg-slate-950 text-white flex items-center justify-center">
               <Lock className="w-5 h-5" />
             </div>
-            <h1 className="font-display text-xl font-bold text-slate-950">
+            <h1 className="font-display text-xl font-bold text-white">
               Área exclusiva do consultor
             </h1>
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
               {pinConfiguredOnServer
                 ? 'Digite seu PIN de consultor para acessar placas originais, fichas de CPF, comissões e publicação automática no Instagram.'
                 : 'Primeiro acesso: escolha seu PIN numérico (ex: 9480) para proteger placas originais, fichas de CPF e a publicação automática no Instagram.'}
@@ -2088,7 +2088,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
           <form onSubmit={handleUnlockPanel} className="space-y-4">
             <div>
-              <label htmlFor="broker-pin-input" className="block text-xs font-semibold text-slate-700 mb-1.5">
+              <label htmlFor="broker-pin-input" className="block text-xs font-semibold text-zinc-300 mb-1.5">
                 {pinConfiguredOnServer ? 'PIN de acesso' : 'Definir PIN de acesso (4 a 8 dígitos)'}
               </label>
               <input
@@ -2103,10 +2103,10 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                   setPinError(null);
                 }}
                 placeholder="••••"
-                className="w-full px-4 py-3 text-center text-xl font-mono tracking-[0.5em] border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-700"
+                className="w-full px-4 py-3 text-center text-xl font-mono tracking-[0.5em] border border-zinc-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-700"
               />
               {pinError && (
-                <p className="text-xs font-medium text-red-700 mt-2 text-center">{pinError}</p>
+                <p className="text-xs font-medium text-red-400 mt-2 text-center">{pinError}</p>
               )}
             </div>
 
@@ -2123,7 +2123,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
             </button>
           </form>
 
-          <p className="text-[11px] text-slate-500 text-center leading-relaxed">
+          <p className="text-[11px] text-zinc-400 text-center leading-relaxed">
             Clientes na vitrine veem apenas as fotos com placa oculta e não têm acesso a este painel.
           </p>
         </div>
@@ -2134,12 +2134,12 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
   return (
     <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-6 sm:py-8 lg:py-10 space-y-6 sm:space-y-8">
       {/* Workspace Header */}
-      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4 pb-5 sm:pb-6 border-b border-slate-200">
+      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4 pb-5 sm:pb-6 border-b border-zinc-800">
         <div>
-          <p className="text-xs font-medium text-slate-500">
+          <p className="text-xs font-medium text-zinc-400">
             Área privada do corretor · {profile.brokerName} · {profile.city}
           </p>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-950 tracking-tight mt-1">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight mt-1">
             Gestão de Consignados e Comissões
           </h1>
         </div>
@@ -2147,7 +2147,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           <button
             type="button"
             onClick={handleLockPanel}
-            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-300 bg-zinc-900 hover:bg-zinc-800 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
           >
             <Lock className="w-3.5 h-3.5 shrink-0" />
             Bloquear painel
@@ -2158,7 +2158,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
               setSettingsDraft(profile);
               setSettingsOpen(true);
             }}
-            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-300 bg-[#121215] border border-zinc-700 hover:bg-zinc-900/80 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
           >
             <Settings className="w-3.5 h-3.5 shrink-0" />
             Marca e comissão
@@ -2206,16 +2206,16 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
             disabled={isExportingBackup}
             onClick={handleExportStockJson}
             title="Baixar arquivo JSON leve com todos os veículos para abrir direto no celular"
-            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-60 border border-slate-300 rounded-lg transition-colors whitespace-nowrap cursor-pointer shadow-xs"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-300 bg-[#121215] hover:bg-zinc-900/80 disabled:opacity-60 border border-zinc-700 rounded-lg transition-colors whitespace-nowrap cursor-pointer shadow-xs"
           >
             {isExportingBackup ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin shrink-0 text-slate-500" />
+                <Loader2 className="w-4 h-4 animate-spin shrink-0 text-zinc-400" />
                 Preparando backup...
               </>
             ) : (
               <>
-                <Download className="w-4 h-4 shrink-0 text-slate-500" />
+                <Download className="w-4 h-4 shrink-0 text-zinc-400" />
                 Exportar backup ({vehicles.length})
               </>
             )}
@@ -2253,7 +2253,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
               }
             }}
             title="Copiar link exclusivo do catálogo para postar no Status do WhatsApp e grupos"
-            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer shadow-xs"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-emerald-300 bg-emerald-950/60 hover:bg-emerald-900/60 border border-emerald-800/80 rounded-lg transition-colors whitespace-nowrap cursor-pointer shadow-xs"
           >
             {catalogLinkCopied ? (
               <>
@@ -2284,13 +2284,13 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
       </div>
 
       {catalogShareOpen && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3.5 space-y-3 text-xs text-emerald-950">
+        <div className="bg-emerald-950/60 border border-emerald-800/80 rounded-xl px-4 py-3.5 space-y-3 text-xs text-emerald-100">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="space-y-1 min-w-0 flex-1">
-              <p className="font-bold text-emerald-950">
+              <p className="font-bold text-emerald-100">
                 Link exclusivo do catálogo (sem menu de corretor — pronto para Status do WhatsApp, Instagram e grupos)
               </p>
-              <p className="font-mono text-xs text-emerald-900 bg-white border border-emerald-200 rounded-lg px-2.5 py-1.5 break-all select-all">
+              <p className="font-mono text-xs text-emerald-200 bg-[#121215] border border-emerald-800/80 rounded-lg px-2.5 py-1.5 break-all select-all">
                 {getExclusiveCatalogUrl(publicDomainInput)}
               </p>
             </div>
@@ -2324,7 +2324,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     setTimeout(() => setCatalogStatusCopied(false), 2600);
                   }
                 }}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-emerald-900 bg-white hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-emerald-200 bg-[#121215] hover:bg-emerald-900/60 border border-emerald-700/80 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
               >
                 {catalogStatusCopied ? <Check className="w-3.5 h-3.5" /> : <MessageCircle className="w-3.5 h-3.5" />}
                 {catalogStatusCopied ? 'Texto copiado!' : 'Copiar texto p/ Status'}
@@ -2333,7 +2333,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 href="/catalogo"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-emerald-900 bg-white hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors whitespace-nowrap"
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-emerald-200 bg-[#121215] hover:bg-emerald-900/60 border border-emerald-700/80 rounded-lg transition-colors whitespace-nowrap"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
                 Visualizar catálogo
@@ -2342,7 +2342,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 type="button"
                 onClick={() => setCatalogShareOpen(false)}
                 aria-label="Fechar caixa do link do catálogo"
-                className="p-1.5 text-emerald-800 hover:text-emerald-950 cursor-pointer"
+                className="p-1.5 text-emerald-300 hover:text-emerald-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2350,7 +2350,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           </div>
 
           <div className="pt-2 border-t border-emerald-200/80 flex flex-col sm:flex-row sm:items-center gap-2">
-            <label htmlFor="public-catalog-domain" className="text-[11px] font-semibold text-emerald-900 whitespace-nowrap">
+            <label htmlFor="public-catalog-domain" className="text-[11px] font-semibold text-emerald-200 whitespace-nowrap">
               Seu domínio ativo na Vercel:
             </label>
             <input
@@ -2362,19 +2362,19 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 savePublicCatalogOrigin(e.target.value);
               }}
               placeholder="https://usadofacil.vercel.app"
-              className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono bg-white border border-emerald-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono bg-[#121215] border border-emerald-700/80 rounded-lg text-zinc-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
         </div>
       )}
 
       {cloudQuotaBlocked && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs leading-relaxed bg-amber-50 border-amber-300 text-amber-950">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs leading-relaxed bg-amber-950/50 border-amber-700/80 text-amber-100">
           <div className="space-y-1">
             <p className="font-bold">
               Cota diária gratuita do Firebase (40.000 gravações/dia) atingida temporariamente
             </p>
-            <p className="text-amber-900">
+            <p className="text-amber-200">
               O limite gratuito reinicia automaticamente à meia-noite (horário do Pacífico, ~05h em Brasília). As fotos são enviadas em formato WebP de alta nitidez sem duplicações para caber na cota diária. Se preferir liberar agora, faça upgrade do banco no Console do Firebase.
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -2382,7 +2382,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 href={FIRESTORE_UPGRADE_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 font-bold text-amber-950 underline hover:text-amber-800"
+                className="inline-flex items-center gap-1 font-bold text-amber-100 underline hover:text-amber-300"
               >
                 Abrir banco no Firebase / Upgrade
                 <ExternalLink className="w-3 h-3" />
@@ -2391,7 +2391,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 href={FIRESTORE_PRICING_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 font-medium text-amber-900 underline hover:text-amber-950"
+                className="inline-flex items-center gap-1 font-medium text-amber-200 underline hover:text-amber-100"
               >
                 Ver limites do plano gratuito (Spark)
                 <ExternalLink className="w-3 h-3" />
@@ -2402,7 +2402,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
             type="button"
             onClick={() => setCloudQuotaBlocked(false)}
             aria-label="Fechar aviso de cota"
-            className="self-start sm:self-center text-amber-800 hover:text-amber-950 p-1 cursor-pointer shrink-0"
+            className="self-start sm:self-center text-amber-300 hover:text-amber-100 p-1 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -2410,7 +2410,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
       )}
 
       {!cloudQuotaBlocked && pendingCloudSyncCount > 0 && !cloudSyncNotice && (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs leading-relaxed bg-blue-50 border-blue-200 text-blue-950">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs leading-relaxed bg-blue-950/60 border-blue-800/80 text-blue-100">
           <p className="font-medium">
             Há <strong>{pendingCloudSyncCount} veículo(s)</strong> salvos neste aparelho que ainda não foram enviados para o Firebase.
           </p>
@@ -2427,12 +2427,12 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
       )}
 
       {cloudSyncNotice && (
-        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs leading-relaxed bg-blue-50 border-blue-200 text-blue-900">
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs leading-relaxed bg-blue-950/60 border-blue-800/80 text-blue-200">
           <p className="font-semibold">{cloudSyncNotice}</p>
           <button
             type="button"
             onClick={() => setCloudSyncNotice(null)}
-            className="text-blue-700 hover:text-blue-950 p-1 cursor-pointer"
+            className="text-blue-400 hover:text-blue-100 p-1 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -2443,10 +2443,10 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
         <div
           className={`flex items-start justify-between gap-3 px-4 py-3 rounded-xl border text-xs leading-relaxed ${
             importNotice.tone === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              ? 'bg-emerald-950/60 border-emerald-800/80 text-emerald-200'
               : importNotice.tone === 'error'
-                ? 'bg-red-50 border-red-200 text-red-900'
-                : 'bg-blue-50 border-blue-200 text-blue-900'
+                ? 'bg-red-950/60 border-red-800/80 text-red-200'
+                : 'bg-blue-950/60 border-blue-800/80 text-blue-200'
           }`}
         >
           <p className="font-medium">{importNotice.message}</p>
@@ -2463,46 +2463,46 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
       {/* 4-Column Financial & Pipeline Metrics Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
-          <p className="text-xs text-slate-500">Comissão projetada (estoque ativo)</p>
-          <p className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-slate-950 mt-1.5">
+        <div className="bg-[#121215] border border-zinc-800 rounded-xl p-4 sm:p-5">
+          <p className="text-xs text-zinc-400">Comissão projetada (estoque ativo)</p>
+          <p className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-white mt-1.5">
             {formatBRL(kpis.projectedCommission)}
           </p>
-          <p className="text-xs text-slate-500 mt-1 font-mono tabular-nums">
+          <p className="text-xs text-zinc-400 mt-1 font-mono tabular-nums">
             {kpis.publishedCount} veículos publicados
           </p>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
-          <p className="text-xs text-slate-500">Comissões realizadas</p>
-          <p className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-emerald-700 mt-1.5">
+        <div className="bg-[#121215] border border-zinc-800 rounded-xl p-4 sm:p-5">
+          <p className="text-xs text-zinc-400">Comissões realizadas</p>
+          <p className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-emerald-400 mt-1.5">
             {formatBRL(kpis.realizedCommission)}
           </p>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-zinc-400 mt-1">
             Marque vendas no estoque para somar
           </p>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
-          <p className="text-xs text-slate-500">Aguardando aprovação</p>
-          <p className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-amber-700 mt-1.5">
+        <div className="bg-[#121215] border border-zinc-800 rounded-xl p-4 sm:p-5">
+          <p className="text-xs text-zinc-400">Aguardando aprovação</p>
+          <p className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-amber-400 mt-1.5">
             {kpis.pendingCount}
           </p>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-zinc-400 mt-1">
             Enviados por donos particulares
           </p>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
-          <p className="text-xs text-slate-500">Leads em financiamento</p>
-          <p className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-blue-700 mt-1.5">
+        <div className="bg-[#121215] border border-zinc-800 rounded-xl p-4 sm:p-5">
+          <p className="text-xs text-zinc-400">Leads em financiamento</p>
+          <p className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-blue-400 mt-1.5">
             {kpis.activeLeads}
           </p>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-zinc-400 mt-1">
             Em atendimento no funil
           </p>
         </div>
       </div>
 
       {/* Workspace Segmented Navigation Tabs */}
-      <div className="flex items-center gap-1.5 p-1.5 bg-slate-200/70 rounded-xl overflow-x-auto no-scrollbar">
+      <div className="flex items-center gap-1.5 p-1.5 bg-zinc-800/80 rounded-xl overflow-x-auto no-scrollbar">
         {(
           [
             { id: 'estoque', label: `Estoque e Comissões (${vehicles.length})` },
@@ -2518,12 +2518,12 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
             onClick={() => setActiveTab(tab.id)}
             className={`inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === tab.id
-                ? 'bg-white text-slate-950 shadow-xs'
-                : 'text-slate-600 hover:text-slate-950'
+                ? 'bg-zinc-700 text-white'
+                : 'text-zinc-400 hover:text-white'
             }`}
           >
             {tab.id === 'anuncios' && <Instagram className="w-3.5 h-3.5 text-pink-600" />}
-            {tab.id === 'contatos' && <BookUser className="w-3.5 h-3.5 text-emerald-700" />}
+            {tab.id === 'contatos' && <BookUser className="w-3.5 h-3.5 text-emerald-400" />}
             {tab.label}
           </button>
         ))}
@@ -2558,13 +2558,13 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           />
 
           {/* Top Control Bar: Primary Add Car/Moto Bar Above Search + Selective Carros/Motos + Status */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div className="bg-[#121215] border border-zinc-800 rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-800/70">
               <div>
-                <h2 className="font-display text-base font-bold text-slate-950">
+                <h2 className="font-display text-base font-bold text-white">
                   Catálogo do estoque ({vehicles.length})
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-zinc-400">
                   Adicione um carro ou moto novo ou pesquise abaixo para editar fotos, nome, ano e FIPE.
                 </p>
               </div>
@@ -2581,18 +2581,18 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                   type="button"
                   disabled={isGeneratingPdf}
                   onClick={handleGenerateCatalogPdf}
-                  className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[42px] text-xs sm:text-sm font-bold text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[42px] text-xs sm:text-sm font-bold text-emerald-100 bg-emerald-950/60 hover:bg-emerald-900/60 border border-emerald-700/80 disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
                 >
                   {isGeneratingPdf ? (
                     <>
-                      <Loader2 className="w-4 h-4 animate-spin text-emerald-700" />
+                      <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
                       {pdfProgress
                         ? `Baixando PDF (${pdfProgress.done}/${pdfProgress.total})...`
                         : 'Baixando PDF...'}
                     </>
                   ) : (
                     <>
-                      <Download className="w-4 h-4 text-emerald-700" />
+                      <Download className="w-4 h-4 text-emerald-400" />
                       Baixar PDF
                     </>
                   )}
@@ -2623,7 +2623,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     onChange={(e) => setInventorySearch(e.target.value)}
                     placeholder="Buscar no estoque por modelo, marca, ano ou placa..."
                     aria-label="Buscar veículo no estoque"
-                    className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-700"
+                    className="w-full pl-10 pr-4 py-2.5 text-sm bg-zinc-900/80 border border-zinc-700 rounded-xl focus:bg-[#121215] focus:outline-none focus:ring-2 focus:ring-blue-700"
                   />
                 </div>
 
@@ -2634,8 +2634,8 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     onChange={(e) => setInventoryMaxPricePreset(e.target.value)}
                     className={`px-3 py-2.5 text-xs font-semibold border rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-700 cursor-pointer ${
                       activeInventoryMaxPrice !== null
-                        ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
-                        : 'bg-slate-50 border-slate-300 text-slate-700'
+                        ? 'bg-emerald-950/60 border-emerald-700/80 text-emerald-100'
+                        : 'bg-zinc-900/80 border-zinc-700 text-zinc-300'
                     }`}
                   >
                     <option value="">Qualquer valor</option>
@@ -2652,7 +2652,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
                   {inventoryMaxPricePreset === 'custom' && (
                     <div className="relative flex items-center w-32">
-                      <span className="text-xs font-semibold text-slate-500 absolute left-2.5 pointer-events-none">
+                      <span className="text-xs font-semibold text-zinc-400 absolute left-2.5 pointer-events-none">
                         R$
                       </span>
                       <input
@@ -2662,7 +2662,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                         onChange={(e) => setInventoryCustomMaxPrice(e.target.value)}
                         placeholder="Ex: 35000"
                         aria-label="Valor máximo no estoque"
-                        className="w-full pl-8 pr-2.5 py-2.5 text-xs font-semibold bg-white border border-emerald-400 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-700"
+                        className="w-full pl-8 pr-2.5 py-2.5 text-xs font-semibold bg-[#121215] border border-emerald-400 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-700"
                       />
                     </div>
                   )}
@@ -2674,7 +2674,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 <div
                   role="group"
                   aria-label="Filtrar por tipo de veículo"
-                  className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200"
+                  className="inline-flex items-center gap-1 p-1 bg-zinc-900 rounded-xl border border-zinc-800"
                 >
                   <button
                     type="button"
@@ -2682,7 +2682,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                       vehicleTypeFilter === 'all'
                         ? 'bg-slate-950 text-white shadow-xs'
-                        : 'text-slate-700 hover:text-slate-950'
+                        : 'text-zinc-300 hover:text-white'
                     }`}
                   >
                     Todos ({vehicleTypeCounts.all})
@@ -2693,7 +2693,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                       vehicleTypeFilter === 'cars'
                         ? 'bg-blue-700 text-white shadow-xs'
-                        : 'text-slate-700 hover:text-slate-950'
+                        : 'text-zinc-300 hover:text-white'
                     }`}
                   >
                     <Car className="w-3.5 h-3.5" />
@@ -2705,7 +2705,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                       vehicleTypeFilter === 'motos'
                         ? 'bg-blue-700 text-white shadow-xs'
-                        : 'text-slate-700 hover:text-slate-950'
+                        : 'text-zinc-300 hover:text-white'
                     }`}
                   >
                     <Bike className="w-3.5 h-3.5" />
@@ -2714,7 +2714,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 </div>
 
                 {/* Status Filter */}
-                <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                <div className="inline-flex items-center gap-1 p-1 bg-zinc-900 rounded-xl border border-zinc-800">
                   {(
                     [
                       { id: 'all', label: `Todos (${vehicles.length})` },
@@ -2729,8 +2729,8 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                       onClick={() => setInventoryFilter(f.id)}
                       className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                         inventoryFilter === f.id
-                          ? 'bg-white text-slate-950 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-950'
+                          ? 'bg-zinc-700 text-white'
+                          : 'text-zinc-400 hover:text-white'
                       }`}
                     >
                       {f.label}
@@ -2740,8 +2740,8 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
               </div>
             </div>
 
-            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-xs text-slate-500">
+            <div className="pt-3 border-t border-zinc-800/70 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-zinc-400">
                 Edite <strong>foto por foto</strong> nas miniaturas ou clique em <strong>Substituir todas as fotos</strong> no carro desejado para carregar tudo de uma vez em HD com placa Daniel.
               </p>
               <div className="flex flex-wrap items-center gap-2">
@@ -2751,7 +2751,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                       type="button"
                       disabled={isBatchStampingPlates}
                       onClick={() => handleBatchStampImportedPlates(vehiclesNeedingPlateStamp.length > 0)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-200 hover:bg-blue-100 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-300 bg-blue-950/60 border border-blue-800/80 hover:bg-blue-900/60 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                     >
                       {isBatchStampingPlates ? (
                         <>
@@ -2775,14 +2775,14 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                           type="button"
                           disabled={isBatchStampingPlates}
                           onClick={() => handleBatchStampImportedPlates(false)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-300 bg-[#121215] border border-zinc-700 hover:bg-zinc-900/80 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
                           Reaplicar todas ({customDataVehicles.length})
                         </button>
                       )}
                     <label
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap ${
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-200 bg-emerald-950/60 border border-emerald-800/80 hover:bg-emerald-900/60 rounded-lg transition-colors whitespace-nowrap ${
                         isImportingStock ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
                       }`}
                     >
@@ -2802,8 +2802,8 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
             </div>
 
             {vehiclesNeedingPlateStamp.length > 0 && (
-              <div className="px-4 py-2.5 bg-blue-50/80 border border-blue-200 rounded-xl flex flex-wrap items-center justify-between gap-3">
-                <p className="text-xs text-blue-950">
+              <div className="px-4 py-2.5 bg-blue-950/60 border border-blue-800/80 rounded-xl flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-blue-100">
                   <strong>{vehiclesNeedingPlateStamp.length} veículo(s) importado(s)</strong> ainda estão sem a placa personalizada <strong>Daniel · 66 99680 9480</strong>.
                 </p>
                 <button
@@ -2832,8 +2832,8 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
           {/* 2-Column Large Vehicle Cards */}
           {filteredVehicles.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
-              <p className="text-sm font-semibold text-slate-900">
+            <div className="bg-[#121215] border border-zinc-800 rounded-2xl p-10 text-center space-y-2">
+              <p className="text-sm font-semibold text-zinc-100">
                 Nenhum veículo encontrado com esse filtro.
               </p>
               <button
@@ -2845,7 +2845,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                   setInventoryMaxPricePreset('');
                   setInventoryCustomMaxPrice('');
                 }}
-                className="text-xs font-semibold text-blue-700 hover:text-blue-800 cursor-pointer"
+                className="text-xs font-semibold text-blue-400 hover:text-blue-300 cursor-pointer"
               >
                 Limpar filtros
               </button>
@@ -2879,7 +2879,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 return (
                   <article
                     key={v.id}
-                    className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col gap-4 shadow-xs hover:border-slate-300 transition-colors"
+                    className="bg-[#121215] border border-zinc-800 rounded-2xl p-4 sm:p-5 flex flex-col gap-4 shadow-xs hover:border-zinc-700 transition-colors"
                   >
                     {/* Top Split: Large Main Photo + Vehicle Details */}
                     <div className="flex flex-col sm:flex-row gap-4">
@@ -2892,7 +2892,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                             });
                           }
                         }}
-                        className={`relative w-full sm:w-52 h-48 sm:h-40 rounded-xl overflow-hidden bg-slate-900 border border-slate-200 shrink-0 group ${
+                        className={`relative w-full sm:w-52 h-48 sm:h-40 rounded-xl overflow-hidden bg-slate-900 border border-zinc-800 shrink-0 group ${
                           photosList.length > 0 ? 'cursor-zoom-in' : ''
                         }`}
                         title={
@@ -2929,39 +2929,39 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                               {v.status === 'published' ? 'Em estoque · Publicado' : statusMeta.label}
                             </span>
                             <span className="text-slate-400">·</span>
-                            <span className="text-slate-600 font-medium">{v.bodyType}</span>
+                            <span className="text-zinc-400 font-medium">{v.bodyType}</span>
                             {v.licensePlate && (
                               <>
                                 <span className="text-slate-400">·</span>
-                                <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-800">
-                                  <Lock className="w-3 h-3 text-slate-500" />
+                                <span className="inline-flex items-center gap-1 font-mono font-semibold text-zinc-200">
+                                  <Lock className="w-3 h-3 text-zinc-400" />
                                   {v.licensePlate}
                                 </span>
                               </>
                             )}
                           </div>
 
-                          <h3 className="font-display text-lg font-bold text-slate-950 leading-snug mt-1">
+                          <h3 className="font-display text-lg font-bold text-white leading-snug mt-1">
                             {v.brand} {v.model} {v.year}
                           </h3>
-                          <p className="text-xs text-slate-600 line-clamp-1 mt-0.5">
+                          <p className="text-xs text-zinc-400 line-clamp-1 mt-0.5">
                             {v.version} · {v.city}
                           </p>
                         </div>
 
                         <div className="flex items-baseline justify-between gap-3 pt-1">
-                          <p className="font-mono tabular-nums text-2xl font-bold text-slate-950">
+                          <p className="font-mono tabular-nums text-2xl font-bold text-white">
                             {formatListingPrice(listingPrice)}
                           </p>
-                          <p className="font-mono tabular-nums text-xs text-slate-500">
+                          <p className="font-mono tabular-nums text-xs text-zinc-400">
                             {formatMileage(v.mileage)}
                           </p>
                         </div>
 
-                        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                        <div className="pt-2 border-t border-zinc-800/70 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-zinc-400">
                           <span className="font-mono tabular-nums">
                             FIPE {formatBRL(v.fipePrice)} · Com:{' '}
-                            <strong className="text-emerald-700">{formatBRL(commissionAmount)}</strong>
+                            <strong className="text-emerald-400">{formatBRL(commissionAmount)}</strong>
                             {' · '}Líq: {formatBRL(ownerNetPrice)}
                           </span>
                           <a
@@ -2971,7 +2971,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                             )}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 font-mono tabular-nums font-medium text-emerald-700 hover:underline"
+                            className="inline-flex items-center gap-1 font-mono tabular-nums font-medium text-emerald-400 hover:underline"
                           >
                             <MessageCircle className="w-3 h-3" />
                             {v.ownerPhone}
@@ -2982,10 +2982,10 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
                     {/* Inline Name, Model, Year, Auto FIPE, Price, Commission & Private Plate Editor */}
                     {isEditing && (
-                      <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                      <div className="p-3.5 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-3">
                         <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5">
                           <div className="sm:col-span-3">
-                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                            <label className="block text-[11px] font-medium text-zinc-400 mb-1">
                               Marca / Nome
                             </label>
                             <input
@@ -2993,11 +2993,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                               value={editBrand}
                               onChange={(e) => setEditBrand(e.target.value)}
                               placeholder="Ex.: Volkswagen, Toyota"
-                              className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                              className="w-full px-2.5 py-1.5 text-xs bg-[#121215] border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
                             />
                           </div>
                           <div className="sm:col-span-4">
-                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                            <label className="block text-[11px] font-medium text-zinc-400 mb-1">
                               Modelo
                             </label>
                             <input
@@ -3005,11 +3005,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                               value={editModel}
                               onChange={(e) => setEditModel(e.target.value)}
                               placeholder="Ex.: Santana 1.8, Corolla"
-                              className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                              className="w-full px-2.5 py-1.5 text-xs bg-[#121215] border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
                             />
                           </div>
                           <div className="sm:col-span-3">
-                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                            <label className="block text-[11px] font-medium text-zinc-400 mb-1">
                               Versão (opcional)
                             </label>
                             <input
@@ -3017,11 +3017,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                               value={editVersion}
                               onChange={(e) => setEditVersion(e.target.value)}
                               placeholder="Ex.: XEi 2.0 Aut."
-                              className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                              className="w-full px-2.5 py-1.5 text-xs bg-[#121215] border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
                             />
                           </div>
                           <div className="sm:col-span-2">
-                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                            <label className="block text-[11px] font-medium text-zinc-400 mb-1">
                               Ano
                             </label>
                             <input
@@ -3031,26 +3031,26 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                               value={editYear}
                               onChange={(e) => setEditYear(e.target.value)}
                               placeholder="2020"
-                              className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                              className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#121215] border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
                             />
                           </div>
                         </div>
 
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                           <div>
-                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                            <label className="block text-[11px] font-medium text-zinc-400 mb-1">
                               Anúncio (R$)
                             </label>
                             <input
                               type="number"
                               value={editListingPrice}
                               onChange={(e) => setEditListingPrice(e.target.value)}
-                              className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
+                              className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#121215] border border-zinc-700 rounded-lg"
                             />
                           </div>
                           <div>
                             <div className="flex items-center justify-between gap-1 mb-1">
-                              <label className="block text-[11px] font-medium text-slate-600">
+                              <label className="block text-[11px] font-medium text-zinc-400">
                                 FIPE (R$)
                               </label>
                               <button
@@ -3058,7 +3058,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 disabled={editFipeLookupLoading}
                                 onClick={() => void handleLookupEditFipe(v, false)}
                                 title="Buscar valor atualizado na Tabela FIPE usando marca, modelo e ano"
-                                className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 disabled:opacity-50 rounded-md whitespace-nowrap cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold text-blue-400 bg-blue-950/60 border border-blue-800/80 hover:bg-blue-900/60 disabled:opacity-50 rounded-md whitespace-nowrap cursor-pointer"
                               >
                                 {editFipeLookupLoading ? (
                                   <Loader2 className="w-3 h-3 animate-spin" />
@@ -3072,11 +3072,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                               type="number"
                               value={editFipePrice}
                               onChange={(e) => setEditFipePrice(e.target.value)}
-                              className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
+                              className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#121215] border border-zinc-700 rounded-lg"
                             />
                           </div>
                           <div>
-                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                            <label className="block text-[11px] font-medium text-zinc-400 mb-1">
                               Comissão
                             </label>
                             <div className="flex items-center gap-1">
@@ -3086,7 +3086,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 onChange={(e) =>
                                   setEditCommissionType(e.target.value as CommissionType)
                                 }
-                                className="px-1.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
+                                className="px-1.5 py-1.5 text-xs bg-[#121215] border border-zinc-700 rounded-lg"
                               >
                                 <option value="percent">%</option>
                                 <option value="fixed">R$</option>
@@ -3095,12 +3095,12 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 type="number"
                                 value={editCommissionValue}
                                 onChange={(e) => setEditCommissionValue(e.target.value)}
-                                className="w-full px-2 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
+                                className="w-full px-2 py-1.5 text-xs font-mono tabular-nums bg-[#121215] border border-zinc-700 rounded-lg"
                               />
                             </div>
                           </div>
                           <div>
-                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                            <label className="block text-[11px] font-medium text-zinc-400 mb-1">
                               Placa privada
                             </label>
                             <input
@@ -3109,7 +3109,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                               value={editLicensePlate}
                               onChange={(e) => setEditLicensePlate(e.target.value.toUpperCase())}
                               placeholder="ABC1D23"
-                              className="w-full px-2.5 py-1.5 text-xs font-mono uppercase bg-white border border-slate-300 rounded-lg"
+                              className="w-full px-2.5 py-1.5 text-xs font-mono uppercase bg-[#121215] border border-zinc-700 rounded-lg"
                             />
                           </div>
                         </div>
@@ -3118,10 +3118,10 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                           <div
                             className={`px-2.5 py-2 rounded-lg border text-[11px] leading-snug ${
                               editFipeLookupNotice.tone === 'success'
-                                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                                ? 'bg-emerald-950/60 border-emerald-800/80 text-emerald-200'
                                 : editFipeLookupNotice.tone === 'error'
-                                  ? 'bg-red-50 border-red-200 text-red-900'
-                                  : 'bg-blue-50 border-blue-200 text-blue-900'
+                                  ? 'bg-red-950/60 border-red-800/80 text-red-200'
+                                  : 'bg-blue-950/60 border-blue-800/80 text-blue-200'
                             }`}
                           >
                             {editFipeLookupNotice.text}
@@ -3130,7 +3130,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
                         {editFipeAlternatives.length > 1 && (
                           <div className="space-y-1">
-                            <p className="text-[11px] font-medium text-slate-600">
+                            <p className="text-[11px] font-medium text-zinc-400">
                               Outras versões encontradas na FIPE para {editYear}:
                             </p>
                             <div className="flex flex-wrap gap-1.5">
@@ -3150,7 +3150,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                     className={`px-2 py-1 text-[11px] rounded-md border transition-colors cursor-pointer ${
                                       isCurrent
                                         ? 'bg-blue-700 text-white border-blue-700 font-semibold'
-                                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                                        : 'bg-[#121215] text-zinc-300 border-zinc-700 hover:bg-zinc-900'
                                     }`}
                                   >
                                     {alt.modelName} ·{' '}
@@ -3164,8 +3164,8 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                           </div>
                         )}
 
-                        <div className="pt-2 border-t border-slate-200 space-y-2">
-                          <label className="block text-[11px] font-medium text-slate-600">
+                        <div className="pt-2 border-t border-zinc-800 space-y-2">
+                          <label className="block text-[11px] font-medium text-zinc-400">
                             Descrição e itens do veículo (marque as caixinhas)
                           </label>
                           <VehicleHighlightsCheckboxes
@@ -3178,12 +3178,12 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                             value={editExtraDescription}
                             onChange={(e) => setEditExtraDescription(e.target.value)}
                             placeholder="Observações extras (1 item por linha, opcional)"
-                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg resize-y"
+                            className="w-full px-2.5 py-1.5 text-xs bg-[#121215] border border-zinc-700 rounded-lg resize-y"
                           />
                         </div>
 
                         <div className="flex items-center justify-between gap-2 pt-1">
-                          <span className="text-[11px] text-slate-500">
+                          <span className="text-[11px] text-zinc-400">
                             Ao mudar marca, modelo ou ano, a FIPE atualiza automaticamente.
                           </span>
                           <div className="flex items-center gap-2 shrink-0">
@@ -3193,7 +3193,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 editFipeAbortRef.current?.abort();
                                 setEditingVehicleId(null);
                               }}
-                              className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                              className="px-3 py-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-100 cursor-pointer"
                             >
                               Cancelar
                             </button>
@@ -3210,9 +3210,9 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     )}
 
                     {/* Photo-by-Photo Thumbnail Strip + Replace All Vehicle Photos Button */}
-                    <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                    <div className="pt-3 border-t border-zinc-800/70 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11px] font-semibold text-slate-600">
+                        <span className="text-[11px] font-semibold text-zinc-400">
                           Fotos do anúncio ({photosList.length})
                         </span>
                         <button
@@ -3223,7 +3223,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                             replaceRowPhotosInputRef.current?.click();
                           }}
                           title="Selecionar várias fotos de uma vez para substituir todas as imagens deste veículo em HD e cobrir a placa com Daniel"
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-blue-800 bg-blue-50 border border-blue-200 hover:bg-blue-100 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-blue-300 bg-blue-950/60 border border-blue-800/80 hover:bg-blue-900/60 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                         >
                           {replacingRowVehicleId === v.id && rowPhotoActionMode === 'replace' ? (
                             <>
@@ -3257,7 +3257,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                               className={`relative w-20 h-14 rounded-lg overflow-hidden bg-slate-900 border shrink-0 transition-all cursor-pointer ${
                                 isSelected
                                   ? 'border-blue-700 ring-2 ring-blue-700/30'
-                                  : 'border-slate-200 opacity-80 hover:opacity-100'
+                                  : 'border-zinc-800 opacity-80 hover:opacity-100'
                               }`}
                             >
                               <VehicleImage
@@ -3280,7 +3280,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                             addCardPhotosInputRef.current?.click();
                           }}
                           title="Adicionar novas fotos a este veículo (sem apagar as atuais)"
-                          className="w-20 h-14 rounded-lg border border-dashed border-slate-300 hover:border-blue-600 hover:bg-blue-50/60 text-slate-600 hover:text-blue-700 flex flex-col items-center justify-center shrink-0 transition-colors cursor-pointer"
+                          className="w-20 h-14 rounded-lg border border-dashed border-zinc-700 hover:border-blue-600 hover:bg-blue-50/60 text-zinc-400 hover:text-blue-400 flex flex-col items-center justify-center shrink-0 transition-colors cursor-pointer"
                         >
                           {replacingRowVehicleId === v.id && rowPhotoActionMode === 'add' ? (
                             <Loader2 className="w-4 h-4 animate-spin" />
@@ -3295,8 +3295,8 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
                       {/* Focused Photo-by-Photo Controls (edits ONLY the selected thumbnail) */}
                       {activePhoto && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
-                          <span className="text-[11px] font-medium text-slate-700 truncate max-w-[200px]">
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-zinc-900/80 border border-slate-200/80">
+                          <span className="text-[11px] font-medium text-zinc-300 truncate max-w-[200px]">
                             Selecionada: <strong>{String(activeIdx + 1).padStart(2, '0')}. {activePhoto.label}</strong>
                           </span>
 
@@ -3312,7 +3312,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 replaceSinglePhotoInputRef.current?.click();
                               }}
                               title="Substituir apenas esta foto (em HD com placa Daniel)"
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 bg-emerald-950/60 border border-emerald-800/80 hover:bg-emerald-900/60 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
                             >
                               {isReplacingThisSingle ? (
                                 <>
@@ -3336,9 +3336,9 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 })
                               }
                               title="Ajustar manualmente a proteção de placa desta foto"
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-zinc-300 bg-[#121215] border border-zinc-700 hover:bg-zinc-900 rounded-lg transition-colors cursor-pointer"
                             >
-                              <Shield className="w-3.5 h-3.5 text-blue-700" />
+                              <Shield className="w-3.5 h-3.5 text-blue-400" />
                               Placa
                             </button>
 
@@ -3347,7 +3347,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 type="button"
                                 onClick={() => handleSetCoverPhoto(v.id, activePhoto.slotId)}
                                 title="Definir esta foto como Capa principal"
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-zinc-300 bg-[#121215] border border-zinc-700 hover:bg-zinc-900 rounded-lg transition-colors cursor-pointer"
                               >
                                 <Star className="w-3.5 h-3.5 text-amber-500" />
                                 Capa
@@ -3366,7 +3366,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeletePhotoKey(null)}
-                                  className="px-2 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                                  className="px-2 py-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-100 cursor-pointer"
                                 >
                                   Cancelar
                                 </button>
@@ -3376,7 +3376,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 type="button"
                                 onClick={() => setConfirmDeletePhotoKey(activeOpKey)}
                                 title="Excluir apenas esta foto"
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg transition-colors cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-400 bg-red-950/60 border border-red-800/80 hover:bg-red-900/60 rounded-lg transition-colors cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                                 Excluir
@@ -3388,7 +3388,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     </div>
 
                     {/* Bottom Card Actions: Clear Primary Posting + Quick Share/Edit/Delete */}
-                    <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                    <div className="pt-3 border-t border-zinc-800/70 space-y-2.5">
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <button
                           type="button"
@@ -3407,9 +3407,9 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                             setViewingPhotosVehicleId(v.id);
                             void onEnsureVehiclePhotos?.(v.id);
                           }}
-                          className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors cursor-pointer"
+                          className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-200 bg-[#121215] border border-zinc-700 hover:bg-zinc-900/80 rounded-xl transition-colors cursor-pointer"
                         >
-                          <Images className="w-4 h-4 text-blue-700 shrink-0" />
+                          <Images className="w-4 h-4 text-blue-400 shrink-0" />
                           Ver fotos ({photosList.length})
                         </button>
 
@@ -3420,8 +3420,8 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                           }
                           className={`min-h-[42px] inline-flex items-center justify-center px-3 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap cursor-pointer ${
                             isEditing
-                              ? 'bg-slate-950 text-white border-slate-950'
-                              : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
+                              ? 'bg-blue-600 text-white border-blue-500'
+                              : 'bg-[#121215] text-zinc-200 border-zinc-700 hover:bg-zinc-900/80'
                           }`}
                         >
                           {isEditing ? 'Fechar edição' : 'Editar veículo'}
@@ -3433,16 +3433,16 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                           <button
                             type="button"
                             onClick={() => handleCopyCardVehicleLink(v.id)}
-                            className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                            className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-300 bg-zinc-900/80 hover:bg-zinc-900 border border-zinc-800 rounded-lg transition-colors cursor-pointer"
                           >
                             {copiedCardVehicleId === v.id ? (
                               <>
-                                <Check className="w-3.5 h-3.5 text-emerald-700" />
+                                <Check className="w-3.5 h-3.5 text-emerald-400" />
                                 Link copiado!
                               </>
                             ) : (
                               <>
-                                <Link2 className="w-3.5 h-3.5 text-blue-700" />
+                                <Link2 className="w-3.5 h-3.5 text-blue-400" />
                                 Copiar link
                               </>
                             )}
@@ -3452,9 +3452,9 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                             <button
                               type="button"
                               onClick={() => onPreviewVehicle(v)}
-                              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-300 bg-zinc-900/80 hover:bg-zinc-900 border border-zinc-800 rounded-lg transition-colors cursor-pointer"
                             >
-                              <ExternalLink className="w-3.5 h-3.5 text-slate-600" />
+                              <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
                               Ver na vitrine
                             </button>
                           )}
@@ -3465,7 +3465,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                               disabled={Boolean(stampingRowVehicleId)}
                               onClick={() => handleStampSingleVehiclePlates(v.id)}
                               title="Detectar placas e carimbar Daniel · (66) 99680-9480 automaticamente"
-                              className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+                              className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-emerald-300 bg-emerald-950/60 border border-emerald-800/80 hover:bg-emerald-900/60 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
                             >
                               {stampingRowVehicleId === v.id ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -3492,9 +3492,9 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                             <button
                               type="button"
                               onClick={() => onUpdateVehicleStatus(v.id, 'sold')}
-                              className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                              className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-zinc-300 bg-zinc-900 hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer"
                             >
-                              <Check className="w-3.5 h-3.5 text-emerald-700" />
+                              <Check className="w-3.5 h-3.5 text-emerald-400" />
                               Vendido
                             </button>
                           )}
@@ -3502,7 +3502,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                             <button
                               type="button"
                               onClick={() => onUpdateVehicleStatus(v.id, 'published')}
-                              className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                              className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-zinc-300 bg-zinc-900 hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer"
                             >
                               Republicar
                             </button>
@@ -3524,7 +3524,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteVehicleId(null)}
-                                  className="min-h-[36px] px-2 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                                  className="min-h-[36px] px-2 py-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-100 cursor-pointer"
                                 >
                                   Cancelar
                                 </button>
@@ -3534,7 +3534,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 type="button"
                                 onClick={() => setConfirmDeleteVehicleId(v.id)}
                                 title="Remover veículo do estoque"
-                                className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg transition-colors cursor-pointer"
+                                className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-400 bg-red-950/60 border border-red-800/80 hover:bg-red-900/60 rounded-lg transition-colors cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                                 Excluir
@@ -3588,17 +3588,17 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
       {/* TAB 4: BUYER LEADS & FINANCING PIPELINE */}
       {activeTab === 'leads' && (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
+        <div className="bg-[#121215] border border-zinc-800 rounded-xl overflow-hidden">
+          <div className="px-4 sm:px-6 py-4 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="font-display text-lg font-bold text-slate-950">
+              <h2 className="font-display text-lg font-bold text-white">
                 Funil de compradores e aprovações bancárias
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-zinc-400 mt-0.5">
                 Toda pré-análise enviada cai aqui com perfil de crédito pronto para rodar nos bancos. Depois da aprovação real, registre o banco e a parcela aprovada.
               </p>
             </div>
-            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto no-scrollbar max-w-full">
+            <div className="flex items-center gap-1 p-1 bg-zinc-900 rounded-lg overflow-x-auto no-scrollbar max-w-full">
               {(
                 [
                   { id: 'all', label: 'Todos' },
@@ -3615,8 +3615,8 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                   onClick={() => setLeadFilter(stage.id)}
                   className={`px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     leadFilter === stage.id
-                      ? 'bg-white text-slate-950 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-950'
+                      ? 'bg-zinc-700 text-white'
+                      : 'text-zinc-400 hover:text-white'
                   }`}
                 >
                   {stage.label}
@@ -3626,13 +3626,13 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           </div>
 
           {filteredLeads.length === 0 ? (
-            <div className="p-8 sm:p-10 text-center text-sm text-slate-500">
+            <div className="p-8 sm:p-10 text-center text-sm text-zinc-400">
               Nenhum lead nesta etapa no momento.
             </div>
           ) : (
             <>
               {/* Mobile & Portrait Tablet Card List (< lg) */}
-              <div className="lg:hidden divide-y divide-slate-200">
+              <div className="lg:hidden divide-y divide-zinc-800">
                 {filteredLeads.map((lead) => {
                   const stageMeta = LEAD_STAGE_LABEL[lead.stage];
                   const isEditingApproval = editingLeadId === lead.id;
@@ -3646,11 +3646,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     <div key={lead.id} className="p-4 space-y-3">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
-                          <p className="font-semibold text-slate-950 text-sm">{lead.name}</p>
-                          <p className="text-xs font-mono tabular-nums text-slate-700 mt-0.5">
+                          <p className="font-semibold text-white text-sm">{lead.name}</p>
+                          <p className="text-xs font-mono tabular-nums text-zinc-300 mt-0.5">
                             CPF: {lead.cpf} · Nasc.: {lead.birthDate}
                           </p>
-                          <p className="text-xs font-mono tabular-nums text-slate-500 mt-0.5">
+                          <p className="text-xs font-mono tabular-nums text-zinc-400 mt-0.5">
                             {lead.phone} · {lead.createdAt}
                           </p>
                         </div>
@@ -3660,7 +3660,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                           onChange={(e) =>
                             onUpdateLeadStage(lead.id, e.target.value as LeadStage)
                           }
-                          className={`min-h-[38px] text-xs font-semibold bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 cursor-pointer ${stageMeta.className}`}
+                          className={`min-h-[38px] text-xs font-semibold bg-[#121215] border border-zinc-700 rounded-lg px-2.5 py-1.5 cursor-pointer ${stageMeta.className}`}
                         >
                           <option value="novo">Novo lead</option>
                           <option value="simulacao">Em análise no banco</option>
@@ -3670,9 +3670,9 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                         </select>
                       </div>
 
-                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
-                        <p className="font-semibold text-xs text-slate-900">{lead.vehicleTitle}</p>
-                        <p className="text-xs text-slate-600">
+                      <div className="p-3 rounded-lg bg-zinc-900/80 border border-zinc-800 space-y-1">
+                        <p className="font-semibold text-xs text-zinc-100">{lead.vehicleTitle}</p>
+                        <p className="text-xs text-zinc-400">
                           {lead.operationType} · CNH: {lead.hasCnh ? 'Sim' : 'Não'} · {lead.incomeProfile}
                           {lead.hasTradeIn
                             ? lead.tradeInKind && lead.tradeInValue
@@ -3682,25 +3682,25 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 : ' · Com troca'
                             : ''}
                         </p>
-                        <p className="font-mono tabular-nums text-xs text-slate-700 pt-1">
+                        <p className="font-mono tabular-nums text-xs text-zinc-300 pt-1">
                           {lead.operationType === 'Refinanciamento' ? (
                             <>
                               Refinanciar{' '}
-                              <strong className="text-slate-950">{formatBRL(lead.financedAmount)}</strong> ({lead.months}x)
+                              <strong className="text-white">{formatBRL(lead.financedAmount)}</strong> ({lead.months}x)
                             </>
                           ) : (
                             <>
                               Entrada {formatBRL(lead.downPayment)} · Financiar{' '}
-                              <strong className="text-slate-950">{formatBRL(lead.financedAmount)}</strong> ({lead.months}x)
+                              <strong className="text-white">{formatBRL(lead.financedAmount)}</strong> ({lead.months}x)
                             </>
                           )}
                         </p>
                         {lead.approvedBank && lead.approvedInstallment ? (
-                          <p className="font-mono tabular-nums text-xs font-semibold text-emerald-700">
+                          <p className="font-mono tabular-nums text-xs font-semibold text-emerald-400">
                             {lead.approvedBank}: {lead.months}x {formatBRL(lead.approvedInstallment)}
                           </p>
                         ) : (
-                          <p className="text-xs text-amber-700">Pronto para simular nos bancos</p>
+                          <p className="text-xs text-amber-400">Pronto para simular nos bancos</p>
                         )}
                       </div>
 
@@ -3710,7 +3710,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                             aria-label="Banco aprovado"
                             value={editLeadBank}
                             onChange={(e) => setEditLeadBank(e.target.value)}
-                            className="min-h-[40px] px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+                            className="min-h-[40px] px-2.5 py-2 text-xs bg-[#121215] border border-zinc-700 rounded-lg"
                           >
                             {PARTNER_BANKS_LIST.map((bank) => (
                               <option key={bank} value={bank}>
@@ -3724,7 +3724,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                             value={editLeadInstallment}
                             onChange={(e) => setEditLeadInstallment(e.target.value)}
                             placeholder="Parcela R$"
-                            className="min-h-[40px] px-2.5 py-2 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
+                            className="min-h-[40px] px-2.5 py-2 text-xs font-mono tabular-nums bg-[#121215] border border-zinc-700 rounded-lg"
                           />
                           <button
                             type="button"
@@ -3736,7 +3736,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                           <button
                             type="button"
                             onClick={() => setEditingLeadId(null)}
-                            className="min-h-[40px] px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                            className="min-h-[40px] px-3 py-2 text-xs font-semibold text-zinc-300 bg-zinc-900 hover:bg-zinc-800 rounded-lg cursor-pointer"
                           >
                             Cancelar
                           </button>
@@ -3746,11 +3746,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                           <button
                             type="button"
                             onClick={() => handleCopyLeadSheet(lead)}
-                            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
+                            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-300 bg-[#121215] border border-zinc-700 hover:bg-zinc-900/80 rounded-lg cursor-pointer"
                           >
                             {copiedLeadId === lead.id ? (
                               <>
-                                <Check className="w-3.5 h-3.5 text-emerald-700" />
+                                <Check className="w-3.5 h-3.5 text-emerald-400" />
                                 Copiado
                               </>
                             ) : (
@@ -3763,7 +3763,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                           <button
                             type="button"
                             onClick={() => downloadLeadVCard(lead)}
-                            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
+                            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-300 bg-[#121215] border border-zinc-700 hover:bg-zinc-900/80 rounded-lg cursor-pointer"
                           >
                             <UserPlus className="w-3.5 h-3.5" />
                             Salvar agenda
@@ -3771,7 +3771,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                           <button
                             type="button"
                             onClick={() => startEditingLeadApproval(lead)}
-                            className="min-h-[40px] px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
+                            className="min-h-[40px] px-3 py-2 text-xs font-semibold text-zinc-300 bg-[#121215] border border-zinc-700 hover:bg-zinc-900/80 rounded-lg cursor-pointer"
                           >
                             {lead.approvedInstallment ? 'Editar retorno' : 'Lançar retorno'}
                           </button>
@@ -3779,7 +3779,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                             href={buildWhatsAppHref(lead.phone, replyMessage)}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors"
+                            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-300 bg-emerald-950/60 hover:bg-emerald-900/60 border border-emerald-800/80 rounded-lg transition-colors"
                           >
                             <MessageCircle className="w-3.5 h-3.5" />
                             WhatsApp
@@ -3795,7 +3795,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
               <div className="hidden lg:block overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
+                  <tr className="border-b border-zinc-800 bg-zinc-900/70 text-xs font-semibold text-zinc-400">
                     <th className="py-3 px-4">Comprador e Perfil</th>
                     <th className="py-3 px-4">Veículo de interesse</th>
                     <th className="py-3 px-4 text-right">Saldo / Retorno Banco</th>
@@ -3803,7 +3803,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     <th className="py-3 px-4 text-right">Ações</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 text-sm">
+                <tbody className="divide-y divide-zinc-800 text-sm">
                   {filteredLeads.map((lead) => {
                     const stageMeta = LEAD_STAGE_LABEL[lead.stage];
                     const isEditingApproval = editingLeadId === lead.id;
@@ -3814,16 +3814,16 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                         : `Olá ${lead.name}! Aqui é da ${profile.brandName}. Recebemos sua ficha de ${lead.operationType.toLowerCase()} para ${lead.vehicleTitle} (CPF ${lead.cpf}) e já estamos realizando a simulação nos bancos parceiros para te passar o resultado!`;
 
                     return (
-                      <tr key={lead.id} className="hover:bg-slate-50/70 transition-colors">
+                      <tr key={lead.id} className="hover:bg-zinc-900/70 transition-colors">
                         <td className="py-3.5 px-4 align-top whitespace-nowrap">
-                          <p className="font-semibold text-slate-950">{lead.name}</p>
-                          <p className="text-xs font-mono tabular-nums text-slate-700 mt-0.5">
+                          <p className="font-semibold text-white">{lead.name}</p>
+                          <p className="text-xs font-mono tabular-nums text-zinc-300 mt-0.5">
                             CPF: {lead.cpf} · Nasc.: {lead.birthDate}
                           </p>
-                          <p className="text-xs font-mono tabular-nums text-slate-500 mt-0.5">
+                          <p className="text-xs font-mono tabular-nums text-zinc-400 mt-0.5">
                             {lead.phone} · {lead.createdAt}
                           </p>
-                          <p className="text-xs text-slate-600 mt-1">
+                          <p className="text-xs text-zinc-400 mt-1">
                             {lead.operationType} · CNH: {lead.hasCnh ? 'Sim' : 'Não'} · {lead.incomeProfile}
                             {lead.hasTradeIn
                               ? lead.tradeInKind && lead.tradeInValue
@@ -3835,8 +3835,8 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                           </p>
                         </td>
                         <td className="py-3.5 px-4 align-top">
-                          <p className="font-medium text-slate-900">{lead.vehicleTitle}</p>
-                          <p className="text-xs text-slate-500 mt-0.5 max-w-md">
+                          <p className="font-medium text-zinc-100">{lead.vehicleTitle}</p>
+                          <p className="text-xs text-zinc-400 mt-0.5 max-w-md">
                             {lead.notes}
                           </p>
                         </td>
@@ -3847,7 +3847,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 aria-label="Banco aprovado"
                                 value={editLeadBank}
                                 onChange={(e) => setEditLeadBank(e.target.value)}
-                                className="w-40 px-2 py-1 text-xs bg-white border border-slate-300 rounded-md"
+                                className="w-40 px-2 py-1 text-xs bg-[#121215] border border-zinc-700 rounded-md"
                               >
                                 {PARTNER_BANKS_LIST.map((bank) => (
                                   <option key={bank} value={bank}>
@@ -3861,16 +3861,16 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 value={editLeadInstallment}
                                 onChange={(e) => setEditLeadInstallment(e.target.value)}
                                 placeholder="Parcela R$"
-                                className="w-40 px-2 py-1 text-xs font-mono tabular-nums text-right bg-white border border-slate-300 rounded-md"
+                                className="w-40 px-2 py-1 text-xs font-mono tabular-nums text-right bg-[#121215] border border-zinc-700 rounded-md"
                               />
                             </div>
                           ) : (
                             <div>
-                              <p className="font-mono tabular-nums text-xs text-slate-700">
+                              <p className="font-mono tabular-nums text-xs text-zinc-300">
                                 {lead.operationType === 'Refinanciamento' ? (
                                   <>
                                     Refinanciar{' '}
-                                    <strong className="text-slate-950">{formatBRL(lead.financedAmount)}</strong> ({lead.months}x)
+                                    <strong className="text-white">{formatBRL(lead.financedAmount)}</strong> ({lead.months}x)
                                   </>
                                 ) : (
                                   <>
@@ -3879,7 +3879,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                       ? `${Math.round((lead.downPayment / lead.vehiclePrice) * 100)}%`
                                       : '0%'}
                                     ) · Financiar{' '}
-                                    <strong className="text-slate-950">{formatBRL(lead.financedAmount)}</strong> ({lead.months}x)
+                                    <strong className="text-white">{formatBRL(lead.financedAmount)}</strong> ({lead.months}x)
                                   </>
                                 )}
                               </p>
@@ -3887,16 +3887,16 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 lead.vehiclePrice > 0 &&
                                 lead.downPayment / lead.vehiclePrice < 0.3 &&
                                 !lead.approvedInstallment && (
-                                  <p className="text-[11px] text-slate-500 mt-0.5">
+                                  <p className="text-[11px] text-zinc-400 mt-0.5">
                                     Entrada abaixo de 30% · oportunidade de oferecer alternativa na faixa
                                   </p>
                                 )}
                               {lead.approvedBank && lead.approvedInstallment ? (
-                                <p className="font-mono tabular-nums text-xs font-semibold text-emerald-700 mt-1">
+                                <p className="font-mono tabular-nums text-xs font-semibold text-emerald-400 mt-1">
                                   {lead.approvedBank}: {lead.months}x {formatBRL(lead.approvedInstallment)}
                                 </p>
                               ) : (
-                                <p className="text-xs text-amber-700 mt-1">
+                                <p className="text-xs text-amber-400 mt-1">
                                   Pronto para simular nos bancos
                                 </p>
                               )}
@@ -3910,7 +3910,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                             onChange={(e) =>
                               onUpdateLeadStage(lead.id, e.target.value as LeadStage)
                             }
-                            className={`text-xs font-semibold bg-white border border-slate-300 rounded-md px-2.5 py-1.5 cursor-pointer ${stageMeta.className}`}
+                            className={`text-xs font-semibold bg-[#121215] border border-zinc-700 rounded-md px-2.5 py-1.5 cursor-pointer ${stageMeta.className}`}
                           >
                             <option value="novo">Novo lead</option>
                             <option value="simulacao">Em análise no banco</option>
@@ -3933,7 +3933,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 <button
                                   type="button"
                                   onClick={() => setEditingLeadId(null)}
-                                  className="px-2 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                                  className="px-2 py-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-100 cursor-pointer"
                                 >
                                   Cancelar
                                 </button>
@@ -3944,7 +3944,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                   type="button"
                                   onClick={() => downloadLeadVCard(lead)}
                                   title="Baixar cartão de contato (.vcf) para salvar na agenda"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-zinc-300 border border-zinc-700 hover:bg-zinc-900/80 rounded-lg transition-colors cursor-pointer"
                                 >
                                   <UserPlus className="w-3.5 h-3.5" />
                                   Salvar agenda
@@ -3952,11 +3952,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 <button
                                   type="button"
                                   onClick={() => handleCopyLeadSheet(lead)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-zinc-300 border border-zinc-700 hover:bg-zinc-900/80 rounded-lg transition-colors cursor-pointer"
                                 >
                                   {copiedLeadId === lead.id ? (
                                     <>
-                                      <Check className="w-3.5 h-3.5 text-emerald-700" />
+                                      <Check className="w-3.5 h-3.5 text-emerald-400" />
                                       Copiado
                                     </>
                                   ) : (
@@ -3969,7 +3969,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 <button
                                   type="button"
                                   onClick={() => startEditingLeadApproval(lead)}
-                                  className="px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer"
+                                  className="px-2.5 py-1.5 text-xs font-medium text-zinc-300 border border-zinc-700 hover:bg-zinc-900/80 rounded-lg transition-colors cursor-pointer"
                                 >
                                   {lead.approvedInstallment ? 'Editar retorno' : 'Lançar retorno'}
                                 </button>
@@ -3977,7 +3977,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                   href={buildWhatsAppHref(lead.phone, replyMessage)}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-300 bg-emerald-950/60 hover:bg-emerald-900/60 border border-emerald-800/80 rounded-lg transition-colors"
                                 >
                                   <MessageCircle className="w-3.5 h-3.5" />
                                   WhatsApp
@@ -4007,18 +4007,18 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           onClick={() => setSettingsOpen(false)}
         >
           <div
-            className="w-full max-w-lg bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
+            className="w-full max-w-lg bg-[#121215] border border-zinc-800 rounded-xl shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
-              <h2 id="settings-modal-title" className="font-display text-lg font-bold text-slate-950">
+            <div className="px-6 py-4 border-b border-zinc-800 flex items-center justify-between shrink-0">
+              <h2 id="settings-modal-title" className="font-display text-lg font-bold text-white">
                 Configurações da sua operação
               </h2>
               <button
                 type="button"
                 onClick={() => setSettingsOpen(false)}
                 aria-label="Fechar configurações"
-                className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer"
+                className="w-9 h-9 rounded-lg flex items-center justify-center text-zinc-400 hover:bg-zinc-900 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -4027,7 +4027,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
             <form onSubmit={handleSaveSettings} className="p-6 space-y-4 overflow-y-auto">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="cfg-brand" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="cfg-brand" className="block text-xs font-medium text-zinc-300 mb-1">
                     Nome da sua marca / loja
                   </label>
                   <input
@@ -4038,11 +4038,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     onChange={(e) =>
                       setSettingsDraft({ ...settingsDraft, brandName: e.target.value })
                     }
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-sm border border-zinc-700 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label htmlFor="cfg-broker" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="cfg-broker" className="block text-xs font-medium text-zinc-300 mb-1">
                     Seu nome (consultor)
                   </label>
                   <input
@@ -4053,13 +4053,13 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     onChange={(e) =>
                       setSettingsDraft({ ...settingsDraft, brokerName: e.target.value })
                     }
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-sm border border-zinc-700 rounded-lg"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="cfg-tagline" className="block text-xs font-medium text-slate-700 mb-1">
+                <label htmlFor="cfg-tagline" className="block text-xs font-medium text-zinc-300 mb-1">
                   Serviços exibidos (subtítulo da marca)
                 </label>
                 <input
@@ -4070,13 +4070,13 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     setSettingsDraft({ ...settingsDraft, tagline: e.target.value })
                   }
                   placeholder="Vendas · Compras · Consignação · Refinanciamento"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 text-sm border border-zinc-700 rounded-lg"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="cfg-wa" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="cfg-wa" className="block text-xs font-medium text-zinc-300 mb-1">
                     WhatsApp comercial
                   </label>
                   <input
@@ -4087,11 +4087,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     onChange={(e) =>
                       setSettingsDraft({ ...settingsDraft, whatsappNumber: e.target.value })
                     }
-                    className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-zinc-700 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label htmlFor="cfg-city" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="cfg-city" className="block text-xs font-medium text-zinc-300 mb-1">
                     Cidade / Região
                   </label>
                   <input
@@ -4102,14 +4102,14 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     onChange={(e) =>
                       setSettingsDraft({ ...settingsDraft, city: e.target.value })
                     }
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-sm border border-zinc-700 rounded-lg"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-200">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-zinc-800">
                 <div>
-                  <label htmlFor="cfg-ctype" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="cfg-ctype" className="block text-xs font-medium text-zinc-300 mb-1">
                     Comissão padrão
                   </label>
                   <select
@@ -4121,14 +4121,14 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                         defaultCommissionType: e.target.value as CommissionType,
                       })
                     }
-                    className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                    className="w-full px-2.5 py-2 text-sm bg-[#121215] border border-zinc-700 rounded-lg"
                   >
                     <option value="percent">Percentual (%)</option>
                     <option value="fixed">Valor fixo (R$)</option>
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="cfg-cval" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="cfg-cval" className="block text-xs font-medium text-zinc-300 mb-1">
                     Valor ({settingsDraft.defaultCommissionType === 'percent' ? '%' : 'R$'})
                   </label>
                   <input
@@ -4142,13 +4142,13 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                         defaultCommissionValue: Number(e.target.value) || 0,
                       })
                     }
-                    className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-zinc-700 rounded-lg"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="cfg-banks" className="block text-xs font-medium text-slate-700 mb-1">
+                <label htmlFor="cfg-banks" className="block text-xs font-medium text-zinc-300 mb-1">
                   Bancos parceiros de financiamento
                 </label>
                 <input
@@ -4162,12 +4162,12 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     })
                   }
                   placeholder="Banco Bradesco, Omni, Santander, BV, Itaú e Banco Pan"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 text-sm border border-zinc-700 rounded-lg"
                 />
               </div>
 
               <div>
-                <label htmlFor="cfg-pin" className="block text-xs font-medium text-slate-700 mb-1">
+                <label htmlFor="cfg-pin" className="block text-xs font-medium text-zinc-300 mb-1">
                   PIN de acesso do Painel (somente você vê placas e CPFs)
                 </label>
                 <input
@@ -4183,18 +4183,18 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     })
                   }
                   placeholder="Ex.: 9480"
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-zinc-700 rounded-lg"
                 />
               </div>
 
-              <div className="pt-4 border-t border-slate-200 flex items-center justify-between gap-3">
+              <div className="pt-4 border-t border-zinc-800 flex items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={() => {
                     onResetDemoData();
                     setSettingsOpen(false);
                   }}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-red-700 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-red-400 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   Restaurar dados iniciais
@@ -4203,7 +4203,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                   <button
                     type="button"
                     onClick={() => setSettingsOpen(false)}
-                    className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
+                    className="px-4 py-2 text-xs font-semibold text-zinc-300 bg-[#121215] border border-zinc-700 hover:bg-zinc-900/80 rounded-lg cursor-pointer"
                   >
                     Cancelar
                   </button>
@@ -4230,15 +4230,15 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           onClick={() => setAddCarOpen(false)}
         >
           <div
-            className="w-full max-w-2xl bg-white border border-slate-200 rounded-t-2xl sm:rounded-xl shadow-2xl overflow-hidden sm:my-auto max-h-[94dvh] flex flex-col"
+            className="w-full max-w-2xl bg-[#121215] border border-zinc-800 rounded-t-2xl sm:rounded-xl shadow-2xl overflow-hidden sm:my-auto max-h-[94dvh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between shrink-0">
+            <div className="px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between shrink-0">
               <div>
-                <h2 id="addcar-modal-title" className="font-display text-base sm:text-lg font-bold text-slate-950">
+                <h2 id="addcar-modal-title" className="font-display text-base sm:text-lg font-bold text-white">
                   Cadastro rápido de veículo
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-zinc-400">
                   Selecione todas as fotos de uma vez, preencha automático e publique em segundos.
                 </p>
               </div>
@@ -4246,7 +4246,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 type="button"
                 onClick={() => setAddCarOpen(false)}
                 aria-label="Fechar cadastro"
-                className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
+                className="w-9 h-9 rounded-lg flex items-center justify-center text-zinc-400 hover:bg-zinc-900 cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -4263,7 +4263,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                   className={`min-h-[42px] flex items-center justify-center gap-2 py-2 px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
                     newBody !== 'Moto'
                       ? 'bg-blue-700 text-white border-blue-700 shadow-xs'
-                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                      : 'bg-[#121215] text-zinc-300 border-zinc-700 hover:bg-zinc-900/80'
                   }`}
                 >
                   <Car className="w-4 h-4" />
@@ -4278,7 +4278,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                   className={`min-h-[42px] flex items-center justify-center gap-2 py-2 px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
                     newBody === 'Moto'
                       ? 'bg-blue-700 text-white border-blue-700 shadow-xs'
-                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                      : 'bg-[#121215] text-zinc-300 border-zinc-700 hover:bg-zinc-900/80'
                   }`}
                 >
                   <Bike className="w-4 h-4" />
@@ -4286,9 +4286,9 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 </button>
               </div>
               {/* Step 1: Fast Batch Photo Upload */}
-              <div className="space-y-2.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+              <div className="space-y-2.5 p-3.5 rounded-xl bg-zinc-900/80 border border-zinc-800">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-900">
+                  <span className="text-xs font-semibold text-zinc-100">
                     1. Fotos do veículo ({newPhotos.length}/10)
                   </span>
                   <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold transition-colors cursor-pointer">
@@ -4312,7 +4312,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                         <div
                           key={photo.slotId}
                           className={`relative aspect-video rounded-md overflow-hidden bg-slate-900 border ${
-                            idx === 0 ? 'border-blue-600 ring-2 ring-blue-600/30' : 'border-slate-300'
+                            idx === 0 ? 'border-blue-600 ring-2 ring-blue-600/30' : 'border-zinc-700'
                           }`}
                         >
                           <img
@@ -4382,14 +4382,14 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 )}
 
                 {quickAddStatus && (
-                  <p className="text-[11px] font-medium text-slate-600">{quickAddStatus}</p>
+                  <p className="text-[11px] font-medium text-zinc-400">{quickAddStatus}</p>
                 )}
               </div>
 
               {/* Step 2: Essential Fields */}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <div>
-                  <label htmlFor="m-listing" className="block text-xs font-semibold text-slate-800 mb-1">
+                  <label htmlFor="m-listing" className="block text-xs font-semibold text-zinc-200 mb-1">
                     Valor anunciado (R$)
                   </label>
                   <input
@@ -4400,11 +4400,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     value={newListingPrice}
                     onChange={(e) => setNewListingPrice(e.target.value)}
                     placeholder="Ex.: 72000 (0 = consulta)"
-                    className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-zinc-700 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label htmlFor="m-brand" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="m-brand" className="block text-xs font-medium text-zinc-300 mb-1">
                     Marca *
                   </label>
                   <input
@@ -4417,11 +4417,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                       if (quickAddError) setQuickAddError(null);
                     }}
                     placeholder="Toyota, Honda, VW"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-sm border border-zinc-700 rounded-lg"
                   />
                 </div>
                 <div className="col-span-2 sm:col-span-1">
-                  <label htmlFor="m-model" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="m-model" className="block text-xs font-medium text-zinc-300 mb-1">
                     Modelo *
                   </label>
                   <input
@@ -4434,14 +4434,14 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                       if (quickAddError) setQuickAddError(null);
                     }}
                     placeholder="Hilux, Corolla, Gol"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-sm border border-zinc-700 rounded-lg"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="col-span-2">
-                  <label htmlFor="m-version" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="m-version" className="block text-xs font-medium text-zinc-300 mb-1">
                     Versão
                   </label>
                   <input
@@ -4450,11 +4450,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     value={newVersion}
                     onChange={(e) => setNewVersion(e.target.value)}
                     placeholder="Ex.: SRX 2.8 4x4 Diesel Aut."
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-sm border border-zinc-700 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label htmlFor="m-year" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="m-year" className="block text-xs font-medium text-zinc-300 mb-1">
                     Ano
                   </label>
                   <input
@@ -4462,11 +4462,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     type="number"
                     value={newYear}
                     onChange={(e) => setNewYear(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-zinc-700 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label htmlFor="m-km" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="m-km" className="block text-xs font-medium text-zinc-300 mb-1">
                     KM
                   </label>
                   <input
@@ -4475,21 +4475,21 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     value={newKm}
                     onChange={(e) => setNewKm(e.target.value)}
                     placeholder="Ex.: 72489"
-                    className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-zinc-700 rounded-lg"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
-                  <label htmlFor="m-body" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="m-body" className="block text-xs font-medium text-zinc-300 mb-1">
                     Categoria
                   </label>
                   <select
                     id="m-body"
                     value={newBody}
                     onChange={(e) => setNewBody(e.target.value as BodyType)}
-                    className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                    className="w-full px-2.5 py-2 text-sm bg-[#121215] border border-zinc-700 rounded-lg"
                   >
                     <option value="SUV">SUV</option>
                     <option value="Picape">Picape</option>
@@ -4500,7 +4500,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="m-trans" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="m-trans" className="block text-xs font-medium text-zinc-300 mb-1">
                     Câmbio
                   </label>
                   <select
@@ -4509,7 +4509,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     onChange={(e) =>
                       setNewTransmission(e.target.value as 'Automático' | 'CVT' | 'Manual')
                     }
-                    className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                    className="w-full px-2.5 py-2 text-sm bg-[#121215] border border-zinc-700 rounded-lg"
                   >
                     <option value="Automático">Automático</option>
                     <option value="CVT">CVT</option>
@@ -4517,7 +4517,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="m-fuel" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="m-fuel" className="block text-xs font-medium text-zinc-300 mb-1">
                     Combustível
                   </label>
                   <select
@@ -4526,7 +4526,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     onChange={(e) =>
                       setNewFuel(e.target.value as 'Flex' | 'Gasolina' | 'Híbrido' | 'Diesel')
                     }
-                    className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                    className="w-full px-2.5 py-2 text-sm bg-[#121215] border border-zinc-700 rounded-lg"
                   >
                     <option value="Flex">Flex</option>
                     <option value="Diesel">Diesel</option>
@@ -4535,7 +4535,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="m-color" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="m-color" className="block text-xs font-medium text-zinc-300 mb-1">
                     Cor
                   </label>
                   <input
@@ -4544,21 +4544,21 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     value={newColor}
                     onChange={(e) => setNewColor(e.target.value)}
                     placeholder="Prata, Branco..."
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-sm border border-zinc-700 rounded-lg"
                   />
                 </div>
               </div>
 
               {/* Checkboxes + Extra Description / Highlights */}
               <div className="space-y-2.5">
-                <label className="block text-xs font-medium text-slate-700">
+                <label className="block text-xs font-medium text-zinc-300">
                   Descrição e itens do veículo (marque as caixinhas)
                 </label>
                 <VehicleHighlightsCheckboxes
                   selected={newHighlightOptions}
                   onChange={setNewHighlightOptions}
                 />
-                <label htmlFor="m-desc" className="block text-xs font-medium text-slate-700 pt-1">
+                <label htmlFor="m-desc" className="block text-xs font-medium text-zinc-300 pt-1">
                   Observações extras (opcional, 1 item por linha)
                 </label>
                 <textarea
@@ -4567,21 +4567,21 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                   value={newDescription}
                   onChange={(e) => setNewDescription(e.target.value)}
                   placeholder={'Ex.:\nBancos em couro, câmera de ré e rodas de liga leve\nÚnico dono, revisado'}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg resize-y"
+                  className="w-full px-3 py-2 text-sm border border-zinc-700 rounded-lg resize-y"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-1">
-                    <label htmlFor="m-fipe" className="block text-xs font-medium text-slate-700">
+                    <label htmlFor="m-fipe" className="block text-xs font-medium text-zinc-300">
                       Tabela FIPE (opcional)
                     </label>
                     <button
                       type="button"
                       disabled={isLookingUpNewFipe}
                       onClick={() => void handleLookupNewCarFipe()}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 disabled:opacity-50 rounded-md whitespace-nowrap cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold text-blue-400 bg-blue-950/60 border border-blue-800/80 hover:bg-blue-900/60 disabled:opacity-50 rounded-md whitespace-nowrap cursor-pointer"
                     >
                       {isLookingUpNewFipe ? (
                         <Loader2 className="w-3 h-3 animate-spin" />
@@ -4599,11 +4599,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     value={newFipePrice}
                     onChange={(e) => setNewFipePrice(e.target.value)}
                     placeholder="Opcional"
-                    className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-zinc-700 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label htmlFor="m-plate" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="m-plate" className="block text-xs font-medium text-zinc-300 mb-1">
                     Placa (só você vê)
                   </label>
                   <input
@@ -4613,18 +4613,18 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     value={newLicensePlate}
                     onChange={(e) => setNewLicensePlate(e.target.value.toUpperCase())}
                     placeholder="ABC1D23"
-                    className="w-full px-3 py-2 text-sm font-mono uppercase border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 text-sm font-mono uppercase border border-zinc-700 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label htmlFor="m-neg" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label htmlFor="m-neg" className="block text-xs font-medium text-zinc-300 mb-1">
                     Negociação
                   </label>
                   <select
                     id="m-neg"
                     value={newNegotiationPref}
                     onChange={(e) => setNewNegotiationPref(e.target.value as NegotiationPreference)}
-                    className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                    className="w-full px-2.5 py-2 text-sm bg-[#121215] border border-zinc-700 rounded-lg"
                   >
                     <option value="troca_moto_carro">Aceita troca (moto/carro)</option>
                     <option value="somente_venda">Somente venda à vista</option>
@@ -4638,8 +4638,8 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     <p
                       className={`text-xs px-3 py-2 rounded-lg border ${
                         newFipeLookupNotice.tone === 'success'
-                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                          : 'bg-red-50 border-red-200 text-red-900'
+                          ? 'bg-emerald-950/60 border-emerald-800/80 text-emerald-200'
+                          : 'bg-red-950/60 border-red-800/80 text-red-200'
                       }`}
                     >
                       {newFipeLookupNotice.text}
@@ -4661,7 +4661,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                           className={`px-2 py-1 text-[11px] rounded-md border transition-colors cursor-pointer ${
                             Number(newFipePrice) === alt.fipePrice
                               ? 'bg-blue-700 text-white border-blue-700 font-semibold'
-                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                              : 'bg-[#121215] text-zinc-300 border-zinc-700 hover:bg-zinc-900'
                           }`}
                         >
                           {alt.modelName} ·{' '}
@@ -4674,14 +4674,14 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
               )}
 
               {/* Optional Collapsible Owner & Commission Details */}
-              <details className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
-                <summary className="text-xs font-semibold text-slate-700 cursor-pointer select-none">
+              <details className="rounded-lg border border-zinc-800 bg-zinc-900/70 px-3.5 py-2.5">
+                <summary className="text-xs font-semibold text-zinc-300 cursor-pointer select-none">
                   Dados do proprietário, troca e comissão (opcional — já pré-preenchido)
                 </summary>
                 <div className="mt-3 space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label htmlFor="m-owner" className="block text-xs font-medium text-slate-700 mb-1">
+                      <label htmlFor="m-owner" className="block text-xs font-medium text-zinc-300 mb-1">
                         Proprietário
                       </label>
                       <input
@@ -4689,11 +4689,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                         type="text"
                         value={newOwnerName}
                         onChange={(e) => setNewOwnerName(e.target.value)}
-                        className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                        className="w-full px-3 py-2 text-sm bg-[#121215] border border-zinc-700 rounded-lg"
                       />
                     </div>
                     <div>
-                      <label htmlFor="m-phone" className="block text-xs font-medium text-slate-700 mb-1">
+                      <label htmlFor="m-phone" className="block text-xs font-medium text-zinc-300 mb-1">
                         WhatsApp do dono
                       </label>
                       <input
@@ -4701,27 +4701,27 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                         type="tel"
                         value={newOwnerPhone}
                         onChange={(e) => setNewOwnerPhone(e.target.value)}
-                        className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                        className="w-full px-3 py-2 text-sm bg-[#121215] border border-zinc-700 rounded-lg"
                       />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label htmlFor="m-ctype" className="block text-xs font-medium text-slate-700 mb-1">
+                      <label htmlFor="m-ctype" className="block text-xs font-medium text-zinc-300 mb-1">
                         Comissão
                       </label>
                       <select
                         id="m-ctype"
                         value={newCommType}
                         onChange={(e) => setNewCommType(e.target.value as CommissionType)}
-                        className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                        className="w-full px-2.5 py-2 text-sm bg-[#121215] border border-zinc-700 rounded-lg"
                       >
                         <option value="percent">%</option>
                         <option value="fixed">Fixo (R$)</option>
                       </select>
                     </div>
                     <div>
-                      <label htmlFor="m-cval" className="block text-xs font-medium text-slate-700 mb-1">
+                      <label htmlFor="m-cval" className="block text-xs font-medium text-zinc-300 mb-1">
                         Valor da comissão
                       </label>
                       <input
@@ -4729,7 +4729,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                         type="number"
                         value={newCommVal}
                         onChange={(e) => setNewCommVal(e.target.value)}
-                        className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
+                        className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-[#121215] border border-zinc-700 rounded-lg"
                       />
                     </div>
                   </div>
@@ -4739,7 +4739,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                         aria-label="Tipo aceito na troca"
                         value={newTradeInTypes}
                         onChange={(e) => setNewTradeInTypes(e.target.value as TradeInVehicleType)}
-                        className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                        className="w-full px-2.5 py-2 text-sm bg-[#121215] border border-zinc-700 rounded-lg"
                       >
                         <option value="Moto ou Carro">Moto ou Carro</option>
                         <option value="Somente Moto">Somente Moto</option>
@@ -4753,16 +4753,16 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                         value={newTradeInMax}
                         onChange={(e) => setNewTradeInMax(e.target.value)}
                         placeholder="Troca até R$ (opcional)"
-                        className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
+                        className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-[#121215] border border-zinc-700 rounded-lg"
                       />
                     </div>
                   )}
-                  <label className="flex items-start gap-2 text-xs text-slate-700 cursor-pointer">
+                  <label className="flex items-start gap-2 text-xs text-zinc-300 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={newHasInspection}
                       onChange={(e) => setNewHasInspection(e.target.checked)}
-                      className="mt-0.5 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                      className="mt-0.5 rounded border-zinc-700 text-blue-400 focus:ring-blue-700"
                     />
                     <span>Possui laudo cautelar aprovado</span>
                   </label>
@@ -4772,7 +4772,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
               {quickAddError && (
                 <div
                   role="alert"
-                  className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2"
+                  className="p-3 rounded-lg bg-red-950/60 border border-red-800/80 text-xs text-red-300 flex items-start gap-2"
                 >
                   <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                   <span>{quickAddError}</span>
@@ -4783,7 +4783,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 <button
                   type="button"
                   onClick={() => setAddCarOpen(false)}
-                  className="min-h-[42px] px-4 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
+                  className="min-h-[42px] px-4 py-2.5 text-xs font-semibold text-zinc-300 bg-[#121215] border border-zinc-700 hover:bg-zinc-900/80 rounded-lg cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -4809,7 +4809,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           onClick={closePhotosModal}
         >
           <div
-            className="w-full max-w-5xl bg-white border border-slate-200 rounded-t-2xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col"
+            className="w-full max-w-5xl bg-[#121215] border border-zinc-800 rounded-t-2xl sm:rounded-xl shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <input
@@ -4828,19 +4828,19 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
               onChange={handleAddPhotosToVehicle}
               className="hidden"
             />
-            <div className="px-4 sm:px-6 py-4 border-b border-slate-200 space-y-3 shrink-0">
+            <div className="px-4 sm:px-6 py-4 border-b border-zinc-800 space-y-3 shrink-0">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <p className="text-xs text-slate-500 flex flex-wrap items-center gap-2">
+                  <p className="text-xs text-zinc-400 flex flex-wrap items-center gap-2">
                     <span>Fotos do veículo ({viewingPhotosVehicle.ownerName})</span>
                     {viewingPhotosVehicle.licensePlate && (
-                      <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-900 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded">
-                        <Lock className="w-2.5 h-2.5 text-slate-500" />
+                      <span className="inline-flex items-center gap-1 font-mono font-semibold text-zinc-100 bg-zinc-900 border border-zinc-800 px-2 py-0.5 rounded">
+                        <Lock className="w-2.5 h-2.5 text-zinc-400" />
                         Placa: {viewingPhotosVehicle.licensePlate}
                       </span>
                     )}
                   </p>
-                  <h2 id="photos-modal-title" className="font-display text-base sm:text-lg font-bold text-slate-950 mt-0.5">
+                  <h2 id="photos-modal-title" className="font-display text-base sm:text-lg font-bold text-white mt-0.5">
                     {viewingPhotosVehicle.brand} {viewingPhotosVehicle.model} {viewingPhotosVehicle.year} —{' '}
                     {getVehiclePhotosList(viewingPhotosVehicle).length} foto(s)
                   </h2>
@@ -4862,7 +4862,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     type="button"
                     disabled={isReplacingModalPhotos || isStampingModalVehicle}
                     onClick={() => replaceAllPhotosInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-300 bg-[#121215] border border-zinc-700 hover:bg-zinc-900/80 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
                   >
                     {isReplacingModalPhotos ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -4877,7 +4877,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                         type="button"
                         disabled={isStampingModalVehicle || isReplacingModalPhotos}
                         onClick={() => handleStampSingleVehiclePlates(viewingPhotosVehicle.id)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-300 bg-emerald-950/60 border border-emerald-800/80 hover:bg-emerald-900/60 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
                       >
                         {isStampingModalVehicle ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -4914,7 +4914,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     type="button"
                     onClick={closePhotosModal}
                     aria-label="Fechar galeria"
-                    className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer"
+                    className="w-9 h-9 rounded-lg flex items-center justify-center text-zinc-400 hover:bg-zinc-900 cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -4922,24 +4922,24 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
               </div>
 
               {modalStampStatus && (
-                <p className="text-xs font-medium text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                <p className="text-xs font-medium text-emerald-200 bg-emerald-950/60 border border-emerald-800/80 rounded-lg px-3 py-2">
                   {modalStampStatus}
                 </p>
               )}
 
               {/* Privacy View Toggle */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/70">
+                <div className="inline-flex items-center gap-1 p-1 bg-zinc-900 rounded-lg">
                   <button
                     type="button"
                     onClick={() => setPhotoPrivacyView('public')}
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                       photoPrivacyView === 'public'
-                        ? 'bg-white text-slate-950 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-950'
+                        ? 'bg-zinc-700 text-white'
+                        : 'text-zinc-400 hover:text-white'
                     }`}
                   >
-                    <EyeOff className="w-3.5 h-3.5 text-emerald-700" />
+                    <EyeOff className="w-3.5 h-3.5 text-emerald-400" />
                     Visão do cliente (protegida)
                   </button>
                   <button
@@ -4948,14 +4948,14 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                       photoPrivacyView === 'original'
                         ? 'bg-slate-950 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-950'
+                        : 'text-zinc-400 hover:text-white'
                     }`}
                   >
                     <Eye className="w-3.5 h-3.5" />
                     Original (ver placa)
                   </button>
                 </div>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px] text-zinc-400">
                   Troque, edite a placa ou exclua qualquer imagem individualmente sem alterar as outras.
                 </p>
               </div>
@@ -4963,8 +4963,8 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
             <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
               {getVehiclePhotosList(viewingPhotosVehicle).length === 0 ? (
-                <div className="py-12 text-center space-y-3 border border-dashed border-slate-300 rounded-xl bg-slate-50">
-                  <p className="text-sm font-semibold text-slate-800">
+                <div className="py-12 text-center space-y-3 border border-dashed border-zinc-700 rounded-xl bg-zinc-900/80">
+                  <p className="text-sm font-semibold text-zinc-200">
                     Este veículo está sem fotos no momento.
                   </p>
                   <button
@@ -4997,7 +4997,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     return (
                       <div
                         key={photo.slotId}
-                        className="rounded-xl border border-slate-200 overflow-hidden bg-white shadow-sm flex flex-col"
+                        className="rounded-xl border border-zinc-800 overflow-hidden bg-[#121215] shadow-sm flex flex-col"
                       >
                         <div
                           onClick={() =>
@@ -5034,13 +5034,13 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                             </span>
                           )}
                         </div>
-                        <div className="p-3.5 space-y-2.5 bg-white border-t border-slate-100">
+                        <div className="p-3.5 space-y-2.5 bg-[#121215] border-t border-zinc-800/70">
                           <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-semibold text-slate-900 truncate">
+                            <p className="text-xs font-semibold text-zinc-100 truncate">
                               {String(idx + 1).padStart(2, '0')}. {photo.label}
                             </p>
                             {idx === 0 && (
-                              <span className="text-[11px] font-semibold text-blue-700">
+                              <span className="text-[11px] font-semibold text-blue-400">
                                 Capa principal
                               </span>
                             )}
@@ -5054,9 +5054,9 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                   slotId: photo.slotId,
                                 })
                               }
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-zinc-300 bg-[#121215] border border-zinc-700 hover:bg-zinc-900 rounded-lg cursor-pointer"
                             >
-                              <Shield className="w-3.5 h-3.5 text-blue-700" />
+                              <Shield className="w-3.5 h-3.5 text-blue-400" />
                               {hasMask ? 'Editar placa' : 'Ocultar placa'}
                             </button>
                             <button
@@ -5069,7 +5069,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 };
                                 replaceSinglePhotoInputRef.current?.click();
                               }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50 rounded-lg cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 bg-emerald-950/60 border border-emerald-800/80 hover:bg-emerald-900/60 disabled:opacity-50 rounded-lg cursor-pointer"
                             >
                               {isReplacingThis ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -5084,7 +5084,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 onClick={() =>
                                   handleSetCoverPhoto(viewingPhotosVehicle.id, photo.slotId)
                                 }
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-zinc-300 bg-[#121215] border border-zinc-700 hover:bg-zinc-900 rounded-lg cursor-pointer"
                               >
                                 <Star className="w-3.5 h-3.5 text-amber-500" />
                                 Capa
@@ -5099,7 +5099,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                   idx
                                 )
                               }
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-blue-400 bg-blue-950/60 border border-blue-800/80 hover:bg-blue-900/60 rounded-lg cursor-pointer"
                             >
                               <Download className="w-3.5 h-3.5" />
                               Salvar
@@ -5118,7 +5118,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeletePhotoKey(null)}
-                                  className="px-2 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                                  className="px-2 py-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-100 cursor-pointer"
                                 >
                                   Cancelar
                                 </button>
@@ -5127,7 +5127,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeletePhotoKey(opKey)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg ml-auto cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-400 bg-red-950/60 border border-red-800/80 hover:bg-red-900/60 rounded-lg ml-auto cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                                 Excluir

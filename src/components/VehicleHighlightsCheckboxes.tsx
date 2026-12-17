@@ -128,15 +128,15 @@ export function VehicleHighlightsCheckboxes({
               compact ? 'px-2.5 py-1.5 text-[11px]' : 'px-3 py-2 text-xs'
             } ${
               checked
-                ? 'bg-blue-50 border-blue-700 text-blue-950 font-semibold'
-                : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50 font-medium'
+                ? 'bg-blue-950/60 border-blue-700 text-blue-100 font-semibold'
+                : 'bg-[#121215] border-zinc-700 text-zinc-300 hover:bg-zinc-900/80 font-medium'
             }`}
           >
             <input
               type="checkbox"
               checked={checked}
               onChange={() => toggleOption(option)}
-              className="w-4 h-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700 shrink-0 cursor-pointer"
+              className="w-4 h-4 rounded border-zinc-700 text-blue-400 focus:ring-blue-700 shrink-0 cursor-pointer"
             />
             <span className="leading-tight">{option}</span>
           </label>

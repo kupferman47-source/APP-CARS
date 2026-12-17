@@ -685,7 +685,7 @@ export function CatalogPdfPreviewModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -693,19 +693,19 @@ export function CatalogPdfPreviewModal({
       aria-modal="true"
       aria-label="Prévia do Catálogo em PDF"
     >
-      <div className="bg-slate-100 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[94vh] flex flex-col overflow-hidden border border-slate-300">
+      <div className="bg-[#09090B] rounded-2xl shadow-2xl w-full max-w-4xl max-h-[94vh] flex flex-col overflow-hidden border border-zinc-800">
         {/* Sticky Modal Header */}
-        <div className="bg-white border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="bg-[#111114] border-b border-zinc-800 px-4 py-3 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-emerald-950/70 border border-emerald-800/70 text-emerald-400 flex items-center justify-center shrink-0">
               <FileText className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-sm sm:text-base font-bold text-slate-950 truncate">
+              <h2 className="font-display text-sm sm:text-base font-bold text-white truncate">
                 Prévia do Catálogo PDF ({catalogVehicles.length} veículo
                 {catalogVehicles.length === 1 ? '' : 's'})
               </h2>
-              <p className="text-[11px] text-slate-500 truncate">
+              <p className="text-[11px] text-zinc-400 truncate">
                 Identificação pelas imagens (2 externas diferentes + painel inteiro)
               </p>
             </div>
@@ -729,7 +729,7 @@ export function CatalogPdfPreviewModal({
                   }
                 }}
                 title="Copiar link exclusivo do catálogo (/catalogo)"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-emerald-300 bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-800 transition-colors cursor-pointer whitespace-nowrap"
               >
                 {catalogLinkCopied ? (
                   <>
@@ -753,7 +753,7 @@ export function CatalogPdfPreviewModal({
                 disabled={isBatchAnalyzing || isGenerating || catalogVehicles.length === 0}
                 onClick={handleAnalyzeAllByImages}
                 title="Analisar visualmente as imagens de todos os veículos (ignorando nomes errados)"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-blue-300 bg-blue-950/60 hover:bg-blue-900/70 border border-blue-800 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
               >
                 {isBatchAnalyzing ? (
                   <>
@@ -773,14 +773,14 @@ export function CatalogPdfPreviewModal({
             )}
 
             {/* Mode switch: Single page vs All pages */}
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+            <div className="inline-flex rounded-lg border border-zinc-800 bg-zinc-900 p-0.5">
               <button
                 type="button"
                 onClick={() => setViewMode('single')}
                 className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                   viewMode === 'single'
-                    ? 'bg-white text-slate-950 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-zinc-700 text-white'
+                    : 'text-zinc-400 hover:text-white'
                 }`}
               >
                 <Square className="w-3.5 h-3.5" />
@@ -791,8 +791,8 @@ export function CatalogPdfPreviewModal({
                 onClick={() => setViewMode('all')}
                 className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                   viewMode === 'all'
-                    ? 'bg-white text-slate-950 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-zinc-700 text-white'
+                    : 'text-zinc-400 hover:text-white'
                 }`}
               >
                 <Layers className="w-3.5 h-3.5" />
@@ -804,7 +804,7 @@ export function CatalogPdfPreviewModal({
               type="button"
               onClick={onClose}
               aria-label="Fechar prévia do catálogo"
-              className="p-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+              className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -813,12 +813,12 @@ export function CatalogPdfPreviewModal({
 
         {/* Navigation Toolbar (Single Page Mode) */}
         {viewMode === 'single' && catalogVehicles.length > 1 && (
-          <div className="bg-white border-b border-slate-200 px-3 sm:px-4 py-2 flex items-center justify-between gap-2 shrink-0">
+          <div className="bg-[#111114] border-b border-zinc-800 px-3 sm:px-4 py-2 flex items-center justify-between gap-2 shrink-0">
             <button
               type="button"
               disabled={safeIndex === 0}
               onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
-              className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 rounded-lg transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] text-xs font-bold text-zinc-100 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 rounded-lg transition-colors cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
               Anterior
@@ -829,7 +829,7 @@ export function CatalogPdfPreviewModal({
                 aria-label="Escolher página do catálogo"
                 value={safeIndex}
                 onChange={(e) => setCurrentIndex(Number(e.target.value))}
-                className="max-w-[240px] sm:max-w-sm truncate px-2.5 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600 cursor-pointer"
+                className="max-w-[240px] sm:max-w-sm truncate px-2.5 py-1.5 text-xs font-semibold bg-zinc-900 border border-zinc-700 rounded-lg text-zinc-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
               >
                 {catalogVehicles.map((v, idx) => (
                   <option key={v.id} value={idx}>
@@ -845,7 +845,7 @@ export function CatalogPdfPreviewModal({
               onClick={() =>
                 setCurrentIndex((prev) => Math.min(catalogVehicles.length - 1, prev + 1))
               }
-              className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 rounded-lg transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] text-xs font-bold text-zinc-100 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 rounded-lg transition-colors cursor-pointer"
             >
               Próximo
               <ChevronRight className="w-4 h-4" />
@@ -856,7 +856,7 @@ export function CatalogPdfPreviewModal({
         {/* Scrollable Preview Canvas */}
         <div className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-5">
           {catalogVehicles.length === 0 ? (
-            <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+            <div className="bg-[#121215] rounded-xl border border-zinc-800 p-8 text-center text-sm text-zinc-400">
               Nenhum veículo publicado disponível para exibir no catálogo.
             </div>
           ) : viewMode === 'single' && activeVehicle ? (
@@ -894,19 +894,19 @@ export function CatalogPdfPreviewModal({
         </div>
 
         {/* Sticky Footer with Download & Share */}
-        <div className="bg-white border-t border-slate-200 px-4 py-3 space-y-2.5 shrink-0">
+        <div className="bg-[#111114] border-t border-zinc-800 px-4 py-3 space-y-2.5 shrink-0">
           {feedback && (
             <div
               className={`px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-2 border ${
                 feedback.tone === 'success'
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  ? 'bg-emerald-950/60 border-emerald-800 text-emerald-200'
                   : feedback.tone === 'error'
-                    ? 'bg-red-50 border-red-200 text-red-900'
-                    : 'bg-blue-50 border-blue-200 text-blue-900'
+                    ? 'bg-red-950/60 border-red-800 text-red-200'
+                    : 'bg-blue-950/60 border-blue-800 text-blue-200'
               }`}
             >
               {feedback.tone === 'success' && (
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
               )}
               <span>{feedback.message}</span>
             </div>
@@ -916,7 +916,7 @@ export function CatalogPdfPreviewModal({
             <button
               type="button"
               onClick={onClose}
-              className="order-3 sm:order-1 min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+              className="order-3 sm:order-1 min-h-[42px] px-4 py-2 text-xs font-semibold text-zinc-200 bg-zinc-800 hover:bg-zinc-700 rounded-xl transition-colors cursor-pointer"
             >
               Fechar
             </button>
@@ -926,7 +926,7 @@ export function CatalogPdfPreviewModal({
                 type="button"
                 disabled={isGenerating || isBatchAnalyzing || catalogVehicles.length === 0}
                 onClick={() => handleAction('share')}
-                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
               >
                 {isGenerating ? (
                   <>
@@ -947,7 +947,7 @@ export function CatalogPdfPreviewModal({
                 type="button"
                 disabled={isGenerating || isBatchAnalyzing || catalogVehicles.length === 0}
                 onClick={() => handleAction('download')}
-                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
               >
                 {isGenerating ? (
                   <>

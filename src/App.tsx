@@ -939,7 +939,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F172A]">
+    <div className="min-h-screen flex flex-col bg-[#09090B] text-zinc-100">
       <Header
         brandName={profile.brandName}
         activeSection={activeSection}
@@ -1004,17 +1004,17 @@ export default function App() {
       </main>
 
       {/* Quiet Editorial Footer */}
-      <footer className="bg-white border-t border-slate-200 mt-auto pb-24 md:pb-0">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-5 text-xs text-slate-500">
+      <footer className="bg-[#111114] border-t border-zinc-800 mt-auto pb-24 md:pb-0">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-5 text-xs text-zinc-400">
           <div>
-            <p className="inline-flex items-center gap-1.5 font-display text-sm font-bold text-slate-900">
+            <p className="inline-flex items-center gap-1.5 font-display text-sm font-bold text-white">
               <span>{profile.brandName}</span>
               <VerifiedSeal className="w-4 h-4" />
             </p>
-            <p className="mt-0.5 text-slate-600">
+            <p className="mt-0.5 text-zinc-300">
               {profile.tagline}
             </p>
-            <p className="mt-0.5">
+            <p className="mt-0.5 text-zinc-400">
               {profile.city} · WhatsApp {profile.whatsappNumber}
             </p>
           </div>
@@ -1022,35 +1022,35 @@ export default function App() {
             <button
               type="button"
               onClick={() => downloadBrokerVCard(profile)}
-              className="font-semibold text-blue-700 hover:text-blue-800 transition-colors cursor-pointer"
+              className="font-semibold text-blue-400 hover:text-blue-300 transition-colors cursor-pointer"
             >
               Salvar nosso contato (.vcf)
             </button>
             <button
               type="button"
               onClick={() => handleNavigate('vitrine')}
-              className="hover:text-slate-900 transition-colors cursor-pointer"
+              className="hover:text-white transition-colors cursor-pointer"
             >
               Vitrine
             </button>
             <button
               type="button"
               onClick={() => handleNavigate('vender')}
-              className="hover:text-slate-900 transition-colors cursor-pointer"
+              className="hover:text-white transition-colors cursor-pointer"
             >
               Vender meu veículo
             </button>
             <button
               type="button"
               onClick={() => handleNavigate('financiamento')}
-              className="hover:text-slate-900 transition-colors cursor-pointer"
+              className="hover:text-white transition-colors cursor-pointer"
             >
               Financiamento
             </button>
             <button
               type="button"
               onClick={() => handleNavigate('painel')}
-              className="hover:text-slate-900 transition-colors cursor-pointer"
+              className="hover:text-white transition-colors cursor-pointer"
             >
               Painel do Corretor
             </button>

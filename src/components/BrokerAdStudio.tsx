@@ -900,11 +900,11 @@ export function BrokerAdStudio({
 
   if (!selectedVehicle) {
     return (
-      <div className="bg-white border border-slate-200 rounded-xl p-10 text-center">
-        <p className="text-sm font-semibold text-slate-900">
+      <div className="bg-[#121215] border border-zinc-800 rounded-xl p-10 text-center">
+        <p className="text-sm font-semibold text-zinc-100">
           Nenhum veículo cadastrado no estoque ainda
         </p>
-        <p className="text-xs text-slate-500 mt-1">
+        <p className="text-xs text-zinc-400 mt-1">
           Cadastre ou aprove um veículo na aba Estoque e Comissões para gerar textos prontos de anúncio.
         </p>
       </div>
@@ -923,13 +923,13 @@ export function BrokerAdStudio({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Left: Configuration Column */}
-      <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-5">
+      <div className="lg:col-span-5 bg-[#121215] border border-zinc-800 rounded-xl p-4 sm:p-6 space-y-5">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="font-display text-lg font-bold text-slate-950">
+            <h2 className="font-display text-lg font-bold text-white">
               Configurar anúncio pronto
             </h2>
-            <p className="text-xs text-slate-500 mt-1">
+            <p className="text-xs text-zinc-400 mt-1">
               O texto e a arte saem com o valor anunciado, placa protegida e chamada para simulação.
             </p>
           </div>
@@ -937,7 +937,7 @@ export function BrokerAdStudio({
             <button
               type="button"
               onClick={onBackToInventory}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-zinc-300 bg-zinc-900 hover:bg-zinc-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               Estoque
@@ -947,7 +947,7 @@ export function BrokerAdStudio({
 
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <label htmlFor="ad-vehicle" className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="ad-vehicle" className="block text-xs font-semibold text-zinc-300">
               Veículo do estoque ({vehicles.length})
             </label>
             {filteredVehicles.length > 1 && selectedVehicle && (
@@ -956,19 +956,19 @@ export function BrokerAdStudio({
                   type="button"
                   onClick={() => stepVehicle(-1)}
                   title="Veículo anterior"
-                  className="inline-flex items-center gap-0.5 px-2 py-1 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-0.5 px-2 py-1 text-[11px] font-semibold text-zinc-300 bg-zinc-900 hover:bg-zinc-800 rounded-md transition-colors cursor-pointer"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                   Ant.
                 </button>
-                <span className="text-[11px] font-mono tabular-nums text-slate-500 px-1">
+                <span className="text-[11px] font-mono tabular-nums text-zinc-400 px-1">
                   {currentFilteredIndex >= 0 ? currentFilteredIndex + 1 : 1}/{filteredVehicles.length}
                 </span>
                 <button
                   type="button"
                   onClick={() => stepVehicle(1)}
                   title="Próximo veículo"
-                  className="inline-flex items-center gap-0.5 px-2 py-1 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-0.5 px-2 py-1 text-[11px] font-semibold text-zinc-300 bg-zinc-900 hover:bg-zinc-800 rounded-md transition-colors cursor-pointer"
                 >
                   Próx.
                   <ChevronRight className="w-3.5 h-3.5" />
@@ -984,7 +984,7 @@ export function BrokerAdStudio({
                 value={vehicleSearch}
                 onChange={(e) => setVehicleSearch(e.target.value)}
                 placeholder="Buscar rápido (ex: Onix, Corolla, 2021)..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700 focus:bg-white"
+                className="w-full pl-8 pr-3 py-1.5 text-xs bg-zinc-900/80 border border-zinc-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700 focus:bg-[#121215]"
               />
             </div>
           )}
@@ -992,7 +992,7 @@ export function BrokerAdStudio({
             id="ad-vehicle"
             value={selectedVehicle.id}
             onChange={(e) => setSelectedVehicleId(e.target.value)}
-            className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+            className="w-full px-3 py-2 text-sm bg-[#121215] border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
           >
             {(filteredVehicles.length > 0 ? filteredVehicles : vehicles).map((v) => (
               <option key={v.id} value={v.id}>
@@ -1002,10 +1002,10 @@ export function BrokerAdStudio({
           </select>
         </div>
 
-        <div className="py-3 border-y border-slate-200 grid grid-cols-3 gap-3 text-xs">
+        <div className="py-3 border-y border-zinc-800 grid grid-cols-3 gap-3 text-xs">
           <div>
-            <p className="text-slate-500">FIPE / Anúncio</p>
-            <p className="font-mono tabular-nums font-semibold text-blue-700 mt-0.5">
+            <p className="text-zinc-400">FIPE / Anúncio</p>
+            <p className="font-mono tabular-nums font-semibold text-blue-400 mt-0.5">
               {formatListingPrice(listingPrice)}
             </p>
             {selectedVehicle.fipePrice > 0 && listingPrice !== selectedVehicle.fipePrice && (
@@ -1015,21 +1015,21 @@ export function BrokerAdStudio({
             )}
           </div>
           <div>
-            <p className="text-slate-500">Sua comissão</p>
-            <p className="font-mono tabular-nums font-semibold text-emerald-700 mt-0.5">
+            <p className="text-zinc-400">Sua comissão</p>
+            <p className="font-mono tabular-nums font-semibold text-emerald-400 mt-0.5">
               {formatBRL(commission)}
             </p>
           </div>
           <div>
-            <p className="text-slate-500">Líquido dono</p>
-            <p className="font-mono tabular-nums font-semibold text-slate-900 mt-0.5">
+            <p className="text-zinc-400">Líquido dono</p>
+            <p className="font-mono tabular-nums font-semibold text-zinc-100 mt-0.5">
               {formatBRL(ownerNetPrice)}
             </p>
           </div>
         </div>
 
         <div>
-          <p className="text-xs font-semibold text-slate-700 mb-2">Canal de publicação</p>
+          <p className="text-xs font-semibold text-zinc-300 mb-2">Canal de publicação</p>
           <div className="grid grid-cols-1 min-[440px]:grid-cols-2 gap-2">
             {CHANNELS.map((item) => (
               <button
@@ -1043,8 +1043,8 @@ export function BrokerAdStudio({
                 }}
                 className={`min-h-[42px] px-3 py-2 text-xs font-semibold rounded-lg border text-left transition-colors cursor-pointer flex items-center gap-1.5 ${
                   channel === item.id
-                    ? 'bg-slate-950 text-white border-slate-950'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    ? 'bg-blue-600 text-white border-blue-500'
+                    : 'bg-[#121215] text-zinc-300 border-zinc-800 hover:bg-zinc-900/80'
                 }`}
               >
                 {item.id === 'instagram' && <Instagram className="w-3.5 h-3.5 shrink-0" />}
@@ -1056,10 +1056,10 @@ export function BrokerAdStudio({
 
         {channel === 'marketplace' && (
           <div className="pt-1 space-y-2">
-            <p className="text-xs font-semibold text-slate-700">
+            <p className="text-xs font-semibold text-zinc-300">
               Equipamento do veículo no título limpo
             </p>
-            <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200">
+            <div className="grid grid-cols-3 gap-1.5 p-1 bg-zinc-900 rounded-xl border border-zinc-800">
               {(
                 [
                   {
@@ -1077,7 +1077,7 @@ export function BrokerAdStudio({
                   className={`px-2 py-1.5 text-[11px] font-bold rounded-lg transition-colors cursor-pointer truncate ${
                     completenessMode === opt.id
                       ? 'bg-slate-950 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-950'
+                      : 'text-zinc-400 hover:text-white'
                   }`}
                 >
                   {opt.label}
@@ -1089,36 +1089,36 @@ export function BrokerAdStudio({
 
         {/* Compliant Financing Hooks & Optional Direct Link */}
         <div className="pt-2 space-y-3">
-          <p className="text-xs font-semibold text-slate-700">
+          <p className="text-xs font-semibold text-zinc-300">
             Argumentos de financiamento no anúncio
           </p>
-          <label className="flex items-start gap-2.5 text-xs text-slate-800 cursor-pointer">
+          <label className="flex items-start gap-2.5 text-xs text-zinc-200 cursor-pointer">
             <input
               type="checkbox"
               checked={includeFinancingHook}
               onChange={(e) => setIncludeFinancingHook(e.target.checked)}
-              className="mt-0.5 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+              className="mt-0.5 rounded border-zinc-700 text-blue-400 focus:ring-blue-700"
             />
             <span>Destacar financiamento em até 60x com consulta real no CPF</span>
           </label>
 
           {includeFinancingHook && (
             <div className="space-y-2.5 pl-6">
-              <label className="flex items-start gap-2 text-xs text-slate-700 cursor-pointer">
+              <label className="flex items-start gap-2 text-xs text-zinc-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={includeCardDownPayment}
                   onChange={(e) => setIncludeCardDownPayment(e.target.checked)}
-                  className="mt-0.5 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                  className="mt-0.5 rounded border-zinc-700 text-blue-400 focus:ring-blue-700"
                 />
                 <span>Mencionar entrada facilitada no cartão de crédito</span>
               </label>
-              <label className="flex items-start gap-2 text-xs text-slate-700 cursor-pointer">
+              <label className="flex items-start gap-2 text-xs text-zinc-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={includeZeroDownOption}
                   onChange={(e) => setIncludeZeroDownOption(e.target.checked)}
-                  className="mt-0.5 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                  className="mt-0.5 rounded border-zinc-700 text-blue-400 focus:ring-blue-700"
                 />
                 <span>Mencionar possibilidade de financiar sem entrada (conforme score)</span>
               </label>
@@ -1127,7 +1127,7 @@ export function BrokerAdStudio({
 
           {(channel === 'marketplace' || channel === 'whatsapp_grupo') && (
             <div className="pt-1 space-y-1.5">
-              <label className="flex items-start gap-2.5 text-xs text-slate-800 cursor-pointer">
+              <label className="flex items-start gap-2.5 text-xs text-zinc-200 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={includeVehicleLink}
@@ -1135,11 +1135,11 @@ export function BrokerAdStudio({
                     userToggledLinkRef.current = true;
                     setIncludeVehicleLink(e.target.checked);
                   }}
-                  className="mt-0.5 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                  className="mt-0.5 rounded border-zinc-700 text-blue-400 focus:ring-blue-700"
                 />
                 <span>Incluir link direto do veículo na descrição</span>
               </label>
-              <p className="text-[11px] text-slate-500 pl-6 leading-relaxed">
+              <p className="text-[11px] text-zinc-400 pl-6 leading-relaxed">
                 {channel === 'marketplace'
                   ? 'Atenção: no Facebook Marketplace links na descrição não ficam clicáveis (viram texto comum). No WhatsApp o link abre com 1 toque.'
                   : 'No WhatsApp o link fica clicável e abre direto a página do carro com todas as fotos e simulação.'}
@@ -1148,19 +1148,19 @@ export function BrokerAdStudio({
           )}
         </div>
 
-        <p className="text-xs text-slate-600 pt-3 border-t border-slate-200 leading-relaxed">
-          <strong className="text-slate-900">Dica de conversão:</strong> {activeChannelMeta.tip}
+        <p className="text-xs text-zinc-400 pt-3 border-t border-zinc-800 leading-relaxed">
+          <strong className="text-zinc-100">Dica de conversão:</strong> {activeChannelMeta.tip}
         </p>
       </div>
 
       {/* Right: Channel Quick Action Card + Editable Copy */}
       <div className="lg:col-span-7 space-y-6">
         {channel === 'marketplace' && (
-          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
+          <div className="bg-[#121215] border border-zinc-800 rounded-xl p-4 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Store className="w-4 h-4 text-blue-700" />
-                <h3 className="font-display text-base font-bold text-slate-950">
+                <Store className="w-4 h-4 text-blue-400" />
+                <h3 className="font-display text-base font-bold text-white">
                   Atalho rápido — Facebook Marketplace
                 </h3>
               </div>
@@ -1169,7 +1169,7 @@ export function BrokerAdStudio({
                   <button
                     type="button"
                     onClick={() => stepVehicle(-1)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-zinc-300 bg-zinc-900 hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
                     Anterior
@@ -1187,28 +1187,28 @@ export function BrokerAdStudio({
             </div>
 
             {/* Quick-reference fields for Facebook Marketplace dropdowns */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-lg bg-zinc-900/80 border border-zinc-800 text-xs">
               <div>
-                <p className="text-[11px] text-slate-500">Marca / Modelo</p>
-                <p className="font-semibold text-slate-900 truncate">
+                <p className="text-[11px] text-zinc-400">Marca / Modelo</p>
+                <p className="font-semibold text-zinc-100 truncate">
                   {selectedVehicle.brand} {selectedVehicle.model}
                 </p>
               </div>
               <div>
-                <p className="text-[11px] text-slate-500">Ano / Km</p>
-                <p className="font-mono tabular-nums font-semibold text-slate-900">
+                <p className="text-[11px] text-zinc-400">Ano / Km</p>
+                <p className="font-mono tabular-nums font-semibold text-zinc-100">
                   {selectedVehicle.year} · {formatMileage(selectedVehicle.mileage)}
                 </p>
               </div>
               <div>
-                <p className="text-[11px] text-slate-500">Câmbio / Comb.</p>
-                <p className="font-semibold text-slate-900 truncate">
+                <p className="text-[11px] text-zinc-400">Câmbio / Comb.</p>
+                <p className="font-semibold text-zinc-100 truncate">
                   {selectedVehicle.transmission} · {selectedVehicle.fuel}
                 </p>
               </div>
               <div>
-                <p className="text-[11px] text-slate-500">Cor / Preço</p>
-                <p className="font-semibold text-blue-700 truncate">
+                <p className="text-[11px] text-zinc-400">Cor / Preço</p>
+                <p className="font-semibold text-blue-400 truncate">
                   {selectedVehicle.color || 'Padrão'} · {formatListingPrice(listingPrice)}
                 </p>
               </div>
@@ -1237,11 +1237,11 @@ export function BrokerAdStudio({
               <button
                 type="button"
                 onClick={() => handleCopy(generated.title, 'title')}
-                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-xl transition-colors cursor-pointer"
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-zinc-100 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 rounded-xl transition-colors cursor-pointer"
               >
                 {copiedField === 'title' ? (
                   <>
-                    <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                     Título copiado!
                   </>
                 ) : (
@@ -1267,10 +1267,10 @@ export function BrokerAdStudio({
               <p
                 className={`p-3 rounded-lg text-xs leading-relaxed border ${
                   marketplaceFeedback.tone === 'success'
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    ? 'bg-emerald-950/60 border-emerald-800/80 text-emerald-200'
                     : marketplaceFeedback.tone === 'error'
-                      ? 'bg-red-50 border-red-200 text-red-900'
-                      : 'bg-blue-50 border-blue-200 text-blue-900'
+                      ? 'bg-red-950/60 border-red-800/80 text-red-200'
+                      : 'bg-blue-950/60 border-blue-800/80 text-blue-200'
                 }`}
               >
                 {marketplaceFeedback.message}
@@ -1280,17 +1280,17 @@ export function BrokerAdStudio({
         )}
 
         {channel === 'instagram' && (
-          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-5">
+          <div className="bg-[#121215] border border-zinc-800 rounded-xl p-4 sm:p-6 space-y-5">
             <div className="space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
                     <Instagram className="w-4 h-4 text-pink-600" />
-                    <h3 className="font-display text-base font-bold text-slate-950">
+                    <h3 className="font-display text-base font-bold text-white">
                       Arte pronta para Instagram ({formatNameLabel} · {formatDimensionsLabel})
                     </h3>
                   </div>
-                  <p className="text-xs text-slate-500 mt-1">
+                  <p className="text-xs text-zinc-400 mt-1">
                     {igFormat === 'stories_1920'
                       ? 'Versão vertical Stories 1080×1920 com margem segura para topo e botões do Instagram.'
                       : 'Versão quadrada Carrossel / Feed 1080×1080 sem cortar o veículo e com chamada para simulação.'}
@@ -1298,7 +1298,7 @@ export function BrokerAdStudio({
                 </div>
 
                 {igApiStatus?.configured && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-950/60 border border-emerald-800/80 text-[11px] font-bold text-emerald-300">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                     API Meta conectada{igApiStatus.username ? ` (@${igApiStatus.username})` : ''}
                   </span>
@@ -1307,14 +1307,14 @@ export function BrokerAdStudio({
 
               {/* Format Switcher (Carrossel 1080x1080 vs Stories 1080x1920) + Slide Count */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
-                <div className="grid grid-cols-2 sm:inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200">
+                <div className="grid grid-cols-2 sm:inline-flex items-center p-1 bg-zinc-900 rounded-xl border border-zinc-800">
                   <button
                     type="button"
                     onClick={() => setIgFormat('carousel_1080')}
                     className={`px-3 py-2 sm:py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
                       igFormat === 'carousel_1080'
                         ? 'bg-slate-950 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-950'
+                        : 'text-zinc-400 hover:text-white'
                     }`}
                   >
                     Carrossel (1080×1080)
@@ -1325,7 +1325,7 @@ export function BrokerAdStudio({
                     className={`px-3 py-2 sm:py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
                       igFormat === 'stories_1920'
                         ? 'bg-slate-950 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-950'
+                        : 'text-zinc-400 hover:text-white'
                     }`}
                   >
                     Stories (1080×1920)
@@ -1333,7 +1333,7 @@ export function BrokerAdStudio({
                 </div>
 
                 {publicPhotos.length > 1 && (
-                  <div className="grid grid-cols-2 sm:inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200">
+                  <div className="grid grid-cols-2 sm:inline-flex items-center p-1 bg-zinc-900 rounded-xl border border-zinc-800">
                     <button
                       type="button"
                       onClick={() => {
@@ -1342,8 +1342,8 @@ export function BrokerAdStudio({
                       }}
                       className={`px-3 py-2 sm:py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                         igMode === 'single'
-                          ? 'bg-white text-slate-950 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-zinc-700 text-white'
+                          : 'text-zinc-400 hover:text-zinc-100'
                       }`}
                     >
                       1 Foto (Capa)
@@ -1356,8 +1356,8 @@ export function BrokerAdStudio({
                       }}
                       className={`inline-flex items-center justify-center gap-1 px-3 py-2 sm:py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                         igMode === 'carousel'
-                          ? 'bg-white text-slate-950 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-zinc-700 text-white'
+                          : 'text-zinc-400 hover:text-zinc-100'
                       }`}
                     >
                       <Images className="w-3.5 h-3.5" />
@@ -1372,7 +1372,7 @@ export function BrokerAdStudio({
               {/* Live Dynamic Aspect Preview (1080x1080 square or 1080x1920 9:16 story) */}
               <div className="md:col-span-6">
                 <div
-                  className={`relative w-full mx-auto rounded-xl overflow-hidden bg-slate-950 border border-slate-200 shadow-sm ${
+                  className={`relative w-full mx-auto rounded-xl overflow-hidden bg-slate-950 border border-zinc-800 shadow-sm ${
                     igFormat === 'stories_1920'
                       ? 'aspect-[9/16] max-w-[260px]'
                       : 'aspect-square max-w-[340px]'
@@ -1412,7 +1412,7 @@ export function BrokerAdStudio({
               <div className="md:col-span-6 flex flex-col justify-between space-y-4">
                 <div className="space-y-2.5">
                   {igApiStatus?.configured && igApiStatus.tokenWarning && (
-                    <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                    <p className="text-[11px] text-amber-300 bg-amber-950/50 border border-amber-800/80 rounded-lg px-3 py-2">
                       {igApiStatus.tokenWarning}
                     </p>
                   )}
@@ -1465,7 +1465,7 @@ export function BrokerAdStudio({
                     type="button"
                     onClick={handleDownloadAllImages}
                     disabled={isDownloadingAll || isSharingIg || isPublishingApi || isBuildingIg}
-                    className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-slate-950 bg-slate-100 hover:bg-slate-200 disabled:opacity-60 border border-slate-300 rounded-xl transition-colors cursor-pointer"
+                    className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-zinc-900 hover:bg-zinc-800 disabled:opacity-60 border border-zinc-700 rounded-xl transition-colors cursor-pointer"
                   >
                     {isDownloadingAll ? (
                       <>
@@ -1488,7 +1488,7 @@ export function BrokerAdStudio({
                     type="button"
                     onClick={() => handleShareStatusCard('share')}
                     disabled={isSharingStatus || isBuildingStatus || isDownloadingAll || isSharingIg || isPublishingApi}
-                    className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-bold text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
+                    className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-bold text-emerald-100 bg-emerald-950/60 hover:bg-emerald-900/60 border border-emerald-700/80 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
                   >
                     {isSharingStatus ? (
                       <>
@@ -1497,7 +1497,7 @@ export function BrokerAdStudio({
                       </>
                     ) : (
                       <>
-                        <MessageCircle className="w-3.5 h-3.5 text-emerald-700" />
+                        <MessageCircle className="w-3.5 h-3.5 text-emerald-400" />
                         1 Foto Status Whats / Insta (Lateral · 1080×1920)
                       </>
                     )}
@@ -1516,7 +1516,7 @@ export function BrokerAdStudio({
                   )}
 
                   {!igApiStatus?.configured && igMode === 'carousel' && carouselSlideCount > 1 && (
-                    <p className="text-[11px] text-emerald-950 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 leading-relaxed">
+                    <p className="text-[11px] text-emerald-100 bg-emerald-950/60 border border-emerald-800/80 rounded-lg px-3 py-2 leading-relaxed">
                       <strong>Envio completo ativo:</strong> serão enviadas todas as <strong>{carouselSlideCount} fotos</strong> do veículo com legenda copiada automaticamente.
                     </p>
                   )}
@@ -1548,16 +1548,16 @@ export function BrokerAdStudio({
                         handleCopy(buildVehicleShareUrl(selectedVehicle.id), 'link')
                       }
                       title="Copiar link direto deste veículo para enviar a quem comentar QUERO"
-                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl transition-colors cursor-pointer"
+                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-200 bg-[#121215] hover:bg-zinc-900/80 border border-zinc-700 rounded-xl transition-colors cursor-pointer"
                     >
                       {copiedField === 'link' ? (
                         <>
-                          <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                          <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                           Link copiado!
                         </>
                       ) : (
                         <>
-                          <Link2 className="w-3.5 h-3.5 text-blue-700 shrink-0" />
+                          <Link2 className="w-3.5 h-3.5 text-blue-400 shrink-0" />
                           Link p/ "QUERO"
                         </>
                       )}
@@ -1568,7 +1568,7 @@ export function BrokerAdStudio({
                       )}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl transition-colors"
+                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-300 bg-emerald-950/60 hover:bg-emerald-900/60 border border-emerald-800/80 rounded-xl transition-colors"
                     >
                       <MessageCircle className="w-3.5 h-3.5 shrink-0" />
                       Enviar no WhatsApp
@@ -1579,10 +1579,10 @@ export function BrokerAdStudio({
                     <div
                       className={`p-3 rounded-lg text-xs leading-relaxed border space-y-2.5 ${
                         igFeedback.tone === 'success'
-                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                          ? 'bg-emerald-950/60 border-emerald-800/80 text-emerald-200'
                           : igFeedback.tone === 'error'
-                            ? 'bg-red-50 border-red-200 text-red-900'
-                            : 'bg-blue-50 border-blue-200 text-blue-900'
+                            ? 'bg-red-950/60 border-red-800/80 text-red-200'
+                            : 'bg-blue-950/60 border-blue-800/80 text-blue-200'
                       }`}
                     >
                       <p>{igFeedback.message}</p>
@@ -1616,7 +1616,7 @@ export function BrokerAdStudio({
                             href="https://business.facebook.com/latest/composer"
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-md transition-colors"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-zinc-200 bg-[#121215] hover:bg-zinc-900/80 border border-zinc-700 rounded-md transition-colors"
                           >
                             Meta Business Suite
                             <ExternalLink className="w-3 h-3" />
@@ -1629,8 +1629,8 @@ export function BrokerAdStudio({
 
                 {/* Cover Photo Picker */}
                 {publicPhotos.length > 1 && (
-                  <div className="pt-3 border-t border-slate-200 space-y-2">
-                    <p className="text-xs font-semibold text-slate-700">
+                  <div className="pt-3 border-t border-zinc-800 space-y-2">
+                    <p className="text-xs font-semibold text-zinc-300">
                       Escolher foto de capa ({publicPhotos.length} disponíveis)
                     </p>
                     <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
@@ -1645,7 +1645,7 @@ export function BrokerAdStudio({
                             className={`relative aspect-video rounded-md overflow-hidden border-2 bg-slate-900 transition-all cursor-pointer ${
                               isSelected
                                 ? 'border-pink-600 ring-2 ring-pink-200'
-                                : 'border-slate-200 hover:border-slate-400 opacity-80 hover:opacity-100'
+                                : 'border-zinc-800 hover:border-zinc-500 opacity-80 hover:opacity-100'
                             }`}
                           >
                             <img
@@ -1661,29 +1661,29 @@ export function BrokerAdStudio({
                 )}
 
                 {!igApiStatus?.configured && (
-                  <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+                  <div className="p-3 rounded-lg bg-zinc-900/80 border border-zinc-800 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-slate-700">
+                      <span className="text-[11px] font-semibold text-zinc-300">
                         Publicação automática (API Meta)
                       </span>
                       <button
                         type="button"
                         onClick={() => setShowMetaGuide((prev) => !prev)}
-                        className="text-[11px] font-semibold text-blue-700 hover:underline cursor-pointer"
+                        className="text-[11px] font-semibold text-blue-400 hover:underline cursor-pointer"
                       >
                         {showMetaGuide ? 'Ocultar' : 'Como ativar (opcional)'}
                       </button>
                     </div>
                     {showMetaGuide && (
-                      <ol className="text-[11px] text-slate-700 space-y-1 list-decimal list-inside leading-relaxed pt-1">
+                      <ol className="text-[11px] text-zinc-300 space-y-1 list-decimal list-inside leading-relaxed pt-1">
                         <li>
                           No <strong>Meta for Developers</strong>, crie um app (tipo <em>Business</em>) e adicione o produto <strong>Instagram</strong>.
                         </li>
                         <li>
-                          Gere um token com <code className="font-mono text-[10px] bg-white px-1 rounded border border-slate-200">instagram_basic</code>, <code className="font-mono text-[10px] bg-white px-1 rounded border border-slate-200">instagram_content_publish</code> e <code className="font-mono text-[10px] bg-white px-1 rounded border border-slate-200">pages_show_list</code>, e pegue o ID da conta profissional.
+                          Gere um token com <code className="font-mono text-[10px] bg-[#121215] px-1 rounded border border-zinc-800">instagram_basic</code>, <code className="font-mono text-[10px] bg-[#121215] px-1 rounded border border-zinc-800">instagram_content_publish</code> e <code className="font-mono text-[10px] bg-[#121215] px-1 rounded border border-zinc-800">pages_show_list</code>, e pegue o ID da conta profissional.
                         </li>
                         <li>
-                          Adicione <code className="font-mono text-[10px] bg-white px-1 rounded border border-slate-200">META_INSTAGRAM_ACCESS_TOKEN</code> e <code className="font-mono text-[10px] bg-white px-1 rounded border border-slate-200">META_INSTAGRAM_ACCOUNT_ID</code> nos segredos do servidor.
+                          Adicione <code className="font-mono text-[10px] bg-[#121215] px-1 rounded border border-zinc-800">META_INSTAGRAM_ACCESS_TOKEN</code> e <code className="font-mono text-[10px] bg-[#121215] px-1 rounded border border-zinc-800">META_INSTAGRAM_ACCOUNT_ID</code> nos segredos do servidor.
                         </li>
                       </ol>
                     )}
@@ -1695,22 +1695,22 @@ export function BrokerAdStudio({
         )}
 
         {channel === 'whatsapp_status' && (
-          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-5">
+          <div className="bg-[#121215] border border-zinc-800 rounded-xl p-4 sm:p-6 space-y-5">
             <div>
               <div className="flex items-center gap-2">
-                <MessageCircle className="w-4 h-4 text-emerald-700" />
-                <h3 className="font-display text-base font-bold text-slate-950">
+                <MessageCircle className="w-4 h-4 text-emerald-400" />
+                <h3 className="font-display text-base font-bold text-white">
                   Arte pronta para Status (WhatsApp / Instagram · 1080×1920)
                 </h3>
               </div>
-              <p className="text-xs text-slate-500 mt-1">
+              <p className="text-xs text-zinc-400 mt-1">
                 Seleciona automaticamente 1 foto lateral com nome do carro, modelo, ano, valor e seu WhatsApp ({profile.whatsappNumber}).
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
               <div className="md:col-span-5">
-                <div className="relative w-full mx-auto rounded-xl overflow-hidden bg-slate-950 border border-slate-200 shadow-sm aspect-[9/16] max-w-[250px]">
+                <div className="relative w-full mx-auto rounded-xl overflow-hidden bg-slate-950 border border-zinc-800 shadow-sm aspect-[9/16] max-w-[250px]">
                   {statusPreviewUrl ? (
                     <img
                       src={statusPreviewUrl}
@@ -1758,7 +1758,7 @@ export function BrokerAdStudio({
                   type="button"
                   onClick={() => handleShareStatusCard('download')}
                   disabled={isSharingStatus || isBuildingStatus}
-                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-slate-950 bg-slate-100 hover:bg-slate-200 border border-slate-300 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
                   Baixar imagem Status (1080×1920)
@@ -1768,10 +1768,10 @@ export function BrokerAdStudio({
                   <p
                     className={`p-3 rounded-lg text-xs leading-relaxed border ${
                       statusFeedback.tone === 'success'
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        ? 'bg-emerald-950/60 border-emerald-800/80 text-emerald-200'
                         : statusFeedback.tone === 'error'
-                          ? 'bg-red-50 border-red-200 text-red-900'
-                          : 'bg-blue-50 border-blue-200 text-blue-900'
+                          ? 'bg-red-950/60 border-red-800/80 text-red-200'
+                          : 'bg-blue-950/60 border-blue-800/80 text-blue-200'
                     }`}
                   >
                     {statusFeedback.message}
@@ -1779,8 +1779,8 @@ export function BrokerAdStudio({
                 )}
 
                 {publicPhotos.length > 1 && (
-                  <div className="pt-3 border-t border-slate-200 space-y-2">
-                    <p className="text-xs font-semibold text-slate-700">
+                  <div className="pt-3 border-t border-zinc-800 space-y-2">
+                    <p className="text-xs font-semibold text-zinc-300">
                       Foto usada no Status (selecionada automaticamente pela lateral — toque para trocar)
                     </p>
                     <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
@@ -1798,7 +1798,7 @@ export function BrokerAdStudio({
                             className={`relative aspect-video rounded-md overflow-hidden border-2 bg-slate-900 transition-all cursor-pointer ${
                               isSelected
                                 ? 'border-emerald-600 ring-2 ring-emerald-200'
-                                : 'border-slate-200 hover:border-slate-400 opacity-80 hover:opacity-100'
+                                : 'border-zinc-800 hover:border-zinc-500 opacity-80 hover:opacity-100'
                             }`}
                           >
                             <img
@@ -1818,16 +1818,16 @@ export function BrokerAdStudio({
         )}
 
         {channel === 'whatsapp_grupo' && (
-          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
+          <div className="bg-[#121215] border border-zinc-800 rounded-xl p-4 sm:p-6 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-emerald-700" />
-                  <h3 className="font-display text-base font-bold text-slate-950">
+                  <FileText className="w-4 h-4 text-emerald-400" />
+                  <h3 className="font-display text-base font-bold text-white">
                     Catálogo do Estoque em PDF (WhatsApp / Grupos do Facebook)
                   </h3>
                 </div>
-                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
                   Gera 1 arquivo PDF leve com apenas fotos, descrições públicas e botão clicável de WhatsApp em cada veículo ({vehicles.filter((v) => v.status === 'published').length} veículos).
                 </p>
               </div>
@@ -1866,7 +1866,7 @@ export function BrokerAdStudio({
                 type="button"
                 disabled={isGeneratingPdf}
                 onClick={() => handleShareCatalogPdf('download')}
-                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-300 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-zinc-100 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 shrink-0" />
                 Baixar Catálogo PDF
@@ -1877,10 +1877,10 @@ export function BrokerAdStudio({
               <p
                 className={`p-3 rounded-lg text-xs leading-relaxed border ${
                   pdfFeedback.tone === 'success'
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    ? 'bg-emerald-950/60 border-emerald-800/80 text-emerald-200'
                     : pdfFeedback.tone === 'error'
-                      ? 'bg-red-50 border-red-200 text-red-900'
-                      : 'bg-blue-50 border-blue-200 text-blue-900'
+                      ? 'bg-red-950/60 border-red-800/80 text-red-200'
+                      : 'bg-blue-950/60 border-blue-800/80 text-blue-200'
                 }`}
               >
                 {pdfFeedback.message}
@@ -1890,11 +1890,11 @@ export function BrokerAdStudio({
         )}
 
         {/* Editable Copy Preview + 1-Click Copy */}
-        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
+        <div className="bg-[#121215] border border-zinc-800 rounded-xl p-4 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-800">
             <div>
-              <p className="text-xs text-slate-500">{activeChannelMeta.label}</p>
-              <h3 className="font-display text-base font-bold text-slate-950">
+              <p className="text-xs text-zinc-400">{activeChannelMeta.label}</p>
+              <h3 className="font-display text-base font-bold text-white">
                 {generated.title}
               </h3>
             </div>
@@ -1914,11 +1914,11 @@ export function BrokerAdStudio({
                     onClick={() =>
                       handleCopy(buildVehicleShareUrl(selectedVehicle.id), 'link')
                     }
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-300 bg-[#121215] border border-zinc-700 hover:bg-zinc-900/80 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                   >
                     {copiedField === 'link' ? (
                       <>
-                        <Check className="w-3.5 h-3.5 text-emerald-700" />
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
                         Link copiado!
                       </>
                     ) : (
@@ -1934,7 +1934,7 @@ export function BrokerAdStudio({
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-300 bg-emerald-950/60 hover:bg-emerald-900/60 border border-emerald-800/80 rounded-lg transition-colors whitespace-nowrap"
                   >
                     <MessageCircle className="w-3.5 h-3.5" />
                     Enviar no WhatsApp
@@ -1945,11 +1945,11 @@ export function BrokerAdStudio({
                 <button
                   type="button"
                   onClick={() => handleCopy(generated.title, 'title')}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-300 bg-[#121215] border border-zinc-700 hover:bg-zinc-900/80 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                 >
                   {copiedField === 'title' ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-emerald-700" />
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
                       Título copiado!
                     </>
                   ) : (
@@ -1982,13 +1982,13 @@ export function BrokerAdStudio({
 
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <label htmlFor="ad-textarea" className="text-xs font-medium text-slate-600">
+              <label htmlFor="ad-textarea" className="text-xs font-medium text-zinc-400">
                 Você pode ajustar qualquer detalhe antes de enviar ou copiar:
               </label>
               <button
                 type="button"
                 onClick={() => setCustomText(generated.body)}
-                className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-900 cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-medium text-zinc-400 hover:text-zinc-100 cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
                 Restaurar modelo
@@ -1999,7 +1999,7 @@ export function BrokerAdStudio({
               rows={channel === 'instagram' ? 12 : 17}
               value={customText}
               onChange={(e) => setCustomText(e.target.value)}
-              className="w-full p-4 text-sm font-sans leading-relaxed text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700 focus:bg-white"
+              className="w-full p-4 text-sm font-sans leading-relaxed text-zinc-100 bg-zinc-900/80 border border-zinc-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700 focus:bg-[#121215]"
             />
           </div>
         </div>

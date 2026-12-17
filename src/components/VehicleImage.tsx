@@ -42,17 +42,17 @@ export function VehicleImage({
       <div
         role="img"
         aria-label={alt}
-        className="w-full h-full bg-gradient-to-br from-slate-100 via-slate-50 to-slate-200 flex flex-col items-center justify-center p-6 text-center select-none"
+        className="w-full h-full bg-gradient-to-br from-zinc-900 via-[#121215] to-black flex flex-col items-center justify-center p-6 text-center select-none"
       >
-        <div className="w-12 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center mb-3 text-slate-500">
+        <div className="w-12 h-12 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mb-3 text-zinc-400">
           <CarFront className="w-6 h-6" strokeWidth={1.75} />
         </div>
         {title && (
-          <p className="text-sm font-semibold text-slate-800 line-clamp-1">
+          <p className="text-sm font-semibold text-zinc-200 line-clamp-1">
             {title}
           </p>
         )}
-        <p className="text-xs text-slate-500 mt-1">
+        <p className="text-xs text-zinc-400 mt-1">
           {subtitle || 'Aguardando fotos do proprietário'}
         </p>
       </div>
@@ -61,7 +61,7 @@ export function VehicleImage({
 
   if (fit === 'contain') {
     return (
-      <div className="relative w-full h-full overflow-hidden bg-slate-900 flex items-center justify-center">
+      <div className="relative w-full h-full overflow-hidden bg-black flex items-center justify-center">
         <img
           src={activeSrc}
           alt=""

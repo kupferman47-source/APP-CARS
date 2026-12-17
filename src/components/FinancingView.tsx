@@ -262,20 +262,20 @@ export function FinancingView({
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 lg:py-14 space-y-8 sm:space-y-10">
       <div className="max-w-3xl space-y-3">
-        <p className="text-xs font-medium text-blue-700">
+        <p className="text-xs font-medium text-blue-400">
           {profile.brandName} · Financiamento e Refinanciamento
         </p>
-        <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-slate-950 [text-wrap:balance]">
+        <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-white [text-wrap:balance]">
           Simule seu financiamento ou refinanciamento em 2 passos
         </h1>
-        <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+        <p className="text-sm sm:text-base text-zinc-400 leading-relaxed">
           Não mostramos parcelas inventadas: a parcela real depende do seu CPF. Escolha os valores no Passo 1 e informe seus 4 dados no Passo 2 que simulamos nos bancos e enviamos o valor certinho no seu WhatsApp.
         </p>
 
         {/* Partner Banks Trust Strip (Clean unboxed typography, zero pills) */}
-        <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-          <span className="text-slate-500 font-medium">Bancos consultados:</span>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold text-slate-900">
+        <div className="pt-4 border-t border-zinc-800 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+          <span className="text-zinc-400 font-medium">Bancos consultados:</span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold text-zinc-100">
             {PARTNER_BANKS_LIST.map((bank, idx) => (
               <span key={bank} className="inline-flex items-center gap-3">
                 <span>{bank}</span>
@@ -292,20 +292,20 @@ export function FinancingView({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
         {/* Left: Operation & Vehicle Parameters */}
-        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 sm:p-6 lg:p-8 space-y-6">
+        <div className="lg:col-span-7 bg-[#121215] border border-zinc-800 rounded-xl p-4 sm:p-6 lg:p-8 space-y-6">
           <div>
-            <p className="text-xs font-semibold text-blue-700">
+            <p className="text-xs font-semibold text-blue-400">
               Passo 1 de 2 · O que você precisa?
             </p>
-            <h2 className="font-display text-xl font-bold text-slate-950 mt-1">
+            <h2 className="font-display text-xl font-bold text-white mt-1">
               Escolha o tipo de simulação e o valor
             </h2>
           </div>
 
           {/* Operation Type Switch: Financiamento vs Refinanciamento */}
           <div>
-            <p className="text-xs font-semibold text-slate-700 mb-2">O que você quer fazer?</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-lg">
+            <p className="text-xs font-semibold text-zinc-300 mb-2">O que você quer fazer?</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-1 bg-zinc-900 rounded-lg">
               {(['Financiamento', 'Refinanciamento'] as CreditOperationType[]).map((op) => (
                 <button
                   key={op}
@@ -316,8 +316,8 @@ export function FinancingView({
                   }}
                   className={`py-2.5 px-3 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                     operationType === op
-                      ? 'bg-white text-slate-950 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-950'
+                      ? 'bg-zinc-700 text-white'
+                      : 'text-zinc-400 hover:text-white'
                   }`}
                 >
                   {op === 'Financiamento'
@@ -331,7 +331,7 @@ export function FinancingView({
           {isRefinancing ? (
             <div className="space-y-5">
               <div>
-                <label htmlFor="ref-car" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                <label htmlFor="ref-car" className="block text-xs font-semibold text-zinc-300 mb-1.5">
                   Qual é o seu veículo atual (marca, modelo e ano)?
                 </label>
                 <input
@@ -340,16 +340,16 @@ export function FinancingView({
                   value={ownVehicleDesc}
                   onChange={(e) => setOwnVehicleDesc(e.target.value)}
                   placeholder="Ex.: Honda CG 160 2023 ou Civic EXL 2020 quitado"
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                  className="w-full px-3.5 py-2.5 text-sm bg-[#121215] border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
                 />
               </div>
 
               <div>
                 <div className="flex items-center justify-between text-xs mb-1.5">
-                  <label htmlFor="ref-car-value" className="font-medium text-slate-600">
+                  <label htmlFor="ref-car-value" className="font-medium text-zinc-400">
                     Valor aproximado do seu veículo (FIPE — a partir de R$ 5.000)
                   </label>
-                  <span className="font-mono tabular-nums font-bold text-slate-950">
+                  <span className="font-mono tabular-nums font-bold text-white">
                     {formatBRL(ownVehicleValue)}
                   </span>
                 </div>
@@ -374,10 +374,10 @@ export function FinancingView({
 
               <div>
                 <div className="flex items-center justify-between text-xs mb-1.5">
-                  <label htmlFor="ref-amount" className="font-medium text-slate-600">
+                  <label htmlFor="ref-amount" className="font-medium text-zinc-400">
                     Quanto você precisa levantar no refinanciamento?
                   </label>
-                  <span className="font-mono tabular-nums font-bold text-blue-700">
+                  <span className="font-mono tabular-nums font-bold text-blue-400">
                     {formatBRL(clampedRefinanceAmount)}
                   </span>
                 </div>
@@ -391,7 +391,7 @@ export function FinancingView({
                   onChange={(e) => setRefinanceDesiredAmount(Number(e.target.value))}
                   className="w-full accent-blue-700 cursor-pointer"
                 />
-                <p className="text-[11px] text-slate-500 mt-1">
+                <p className="text-[11px] text-zinc-400 mt-1">
                   Crédito com garantia do seu veículo (até 70% da FIPE conforme ano e análise bancária).
                 </p>
               </div>
@@ -399,14 +399,14 @@ export function FinancingView({
           ) : (
             <>
               <div>
-                <label htmlFor="fin-vehicle" className="block text-xs font-semibold text-slate-700 mb-2">
+                <label htmlFor="fin-vehicle" className="block text-xs font-semibold text-zinc-300 mb-2">
                   Veículo de interesse ou faixa de valor
                 </label>
                 <select
                   id="fin-vehicle"
                   value={selectedVehicleId}
                   onChange={(e) => handleSelectVehicle(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                  className="w-full px-3.5 py-2.5 text-sm bg-[#121215] border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
                 >
                   {publishedVehicles.map((v) => (
                     <option key={v.id} value={v.id}>
@@ -420,10 +420,10 @@ export function FinancingView({
               {selectedVehicleId === 'custom' && (
                 <div>
                   <div className="flex items-center justify-between text-xs mb-1.5">
-                    <label htmlFor="fin-custom-price" className="font-medium text-slate-600">
+                    <label htmlFor="fin-custom-price" className="font-medium text-zinc-400">
                       Faixa de valor do veículo procurado (carros e motos a partir de R$ 5.000)
                     </label>
-                    <span className="font-mono tabular-nums font-bold text-slate-950">
+                    <span className="font-mono tabular-nums font-bold text-white">
                       {formatBRL(customPrice)}
                     </span>
                   </div>
@@ -451,13 +451,13 @@ export function FinancingView({
               {/* Down Payment Block: 30% Bank Benchmark + Free User Input */}
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <label htmlFor="fin-down-input" className="font-semibold text-slate-700">
+                  <label htmlFor="fin-down-input" className="font-semibold text-zinc-300">
                     Quanto você deseja dar de entrada? (dinheiro, cartão ou troca)
                   </label>
                   <button
                     type="button"
                     onClick={() => setDownPayment(recommendedDownPayment)}
-                    className="px-2.5 py-1 font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md whitespace-nowrap cursor-pointer"
+                    className="px-2.5 py-1 font-semibold text-blue-400 bg-blue-950/60 hover:bg-blue-900/60 border border-blue-800/80 rounded-md whitespace-nowrap cursor-pointer"
                   >
                     Usar base de 30% ({formatBRL(recommendedDownPayment)})
                   </button>
@@ -465,7 +465,7 @@ export function FinancingView({
 
                 <div className="flex items-center gap-3">
                   <div className="relative flex-1">
-                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-mono text-slate-500">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-400">
                       R$
                     </span>
                     <input
@@ -476,10 +476,10 @@ export function FinancingView({
                       step={500}
                       value={clampedDownPayment}
                       onChange={(e) => setDownPayment(Math.max(0, Number(e.target.value) || 0))}
-                      className="w-full pl-10 pr-4 py-2.5 text-base font-mono tabular-nums font-semibold bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                      className="w-full pl-10 pr-4 py-2.5 text-base font-mono tabular-nums font-semibold bg-[#121215] border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
                     />
                   </div>
-                  <span className="font-mono tabular-nums text-sm font-semibold text-slate-700 shrink-0 w-16 text-right">
+                  <span className="font-mono tabular-nums text-sm font-semibold text-zinc-300 shrink-0 w-16 text-right">
                     {downPaymentPercent}%
                   </span>
                 </div>
@@ -496,19 +496,19 @@ export function FinancingView({
                 />
                 <div className="flex justify-between text-[11px] font-mono tabular-nums text-slate-400">
                   <span>R$ 0 (sem entrada)</span>
-                  <span className="text-slate-600 font-medium">
+                  <span className="text-zinc-400 font-medium">
                     Base bancos: 30% ({formatBRL(recommendedDownPayment)})
                   </span>
                   <span>{formatBRL(maxDownPayment)}</span>
                 </div>
 
                 {isBelowRecommended && (
-                  <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3.5 leading-relaxed">
+                  <p className="text-xs text-zinc-400 bg-zinc-900/80 border border-zinc-800 rounded-lg p-3.5 leading-relaxed">
                     Geralmente os bancos trabalham com base de{' '}
-                    <strong className="font-mono tabular-nums text-slate-900">
+                    <strong className="font-mono tabular-nums text-zinc-100">
                       30% ({formatBRL(recommendedDownPayment)})
                     </strong>
-                    , mas <strong className="text-slate-900">você pode enviar seus dados mesmo com o valor que tem hoje</strong>. Consultamos aprovação pelo seu score ou indicamos outros veículos que se encaixem melhor na sua entrada.
+                    , mas <strong className="text-zinc-100">você pode enviar seus dados mesmo com o valor que tem hoje</strong>. Consultamos aprovação pelo seu score ou indicamos outros veículos que se encaixem melhor na sua entrada.
                   </p>
                 )}
               </div>
@@ -517,8 +517,8 @@ export function FinancingView({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-6">
             <div>
-              <p className="text-xs font-medium text-slate-600 mb-2">Prazo pretendido</p>
-              <div className="grid grid-cols-5 gap-1 p-1 bg-slate-100 rounded-lg">
+              <p className="text-xs font-medium text-zinc-400 mb-2">Prazo pretendido</p>
+              <div className="grid grid-cols-5 gap-1 p-1 bg-zinc-900 rounded-lg">
                 {TERM_OPTIONS.map((term) => (
                   <button
                     key={term}
@@ -526,8 +526,8 @@ export function FinancingView({
                     onClick={() => setMonths(term)}
                     className={`min-h-[40px] sm:min-h-0 py-2 text-xs font-mono font-semibold rounded-md transition-colors cursor-pointer ${
                       months === term
-                        ? 'bg-white text-slate-950 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-950'
+                        ? 'bg-zinc-700 text-white'
+                        : 'text-zinc-400 hover:text-white'
                     }`}
                   >
                     {term}x
@@ -537,13 +537,13 @@ export function FinancingView({
             </div>
 
             <div>
-              <p className="text-xs font-medium text-slate-600 mb-2">Você possui CNH?</p>
-              <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg">
+              <p className="text-xs font-medium text-zinc-400 mb-2">Você possui CNH?</p>
+              <div className="grid grid-cols-2 gap-1 p-1 bg-zinc-900 rounded-lg">
                 <button
                   type="button"
                   onClick={() => setHasCnh(true)}
                   className={`min-h-[40px] sm:min-h-0 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                    hasCnh ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-600'
+                    hasCnh ? 'bg-zinc-700 text-white' : 'text-zinc-400'
                   }`}
                 >
                   Sim, possuo CNH
@@ -552,7 +552,7 @@ export function FinancingView({
                   type="button"
                   onClick={() => setHasCnh(false)}
                   className={`min-h-[40px] sm:min-h-0 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                    !hasCnh ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-600'
+                    !hasCnh ? 'bg-zinc-700 text-white' : 'text-zinc-400'
                   }`}
                 >
                   Não possuo
@@ -562,7 +562,7 @@ export function FinancingView({
           </div>
 
           <div>
-            <p className="text-xs font-medium text-slate-600 mb-2">Como você trabalha hoje?</p>
+            <p className="text-xs font-medium text-zinc-400 mb-2">Como você trabalha hoje?</p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {INCOME_OPTIONS.map((option) => (
                 <button
@@ -571,8 +571,8 @@ export function FinancingView({
                   onClick={() => setIncomeProfile(option)}
                   className={`min-h-[44px] px-3 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
                     incomeProfile === option
-                      ? 'bg-slate-950 text-white border-slate-950'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      ? 'bg-blue-600 text-white border-blue-500'
+                      : 'bg-[#121215] text-zinc-300 border-zinc-800 hover:bg-zinc-900/80'
                   }`}
                 >
                   {option === 'CLT' ? 'Carteira assinada (CLT)' : option}
@@ -582,20 +582,20 @@ export function FinancingView({
           </div>
 
           {/* Factual Principal Summary Only — Zero Installment Amount Shown */}
-          <div className="pt-6 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-6">
+          <div className="pt-6 border-t border-zinc-800 grid grid-cols-1 sm:grid-cols-3 gap-6">
             <div>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-zinc-400">
                 {isRefinancing ? 'Valor est. do veículo' : 'Valor do veículo'}
               </p>
-              <p className="font-mono tabular-nums text-lg font-bold text-slate-950 mt-1">
+              <p className="font-mono tabular-nums text-lg font-bold text-white mt-1">
                 {formatBRL(vehiclePrice)}
               </p>
             </div>
             <div>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-zinc-400">
                 {isRefinancing ? 'Modalidade' : `Sua entrada (${downPaymentPercent}%)`}
               </p>
-              <p className="font-mono tabular-nums text-lg font-bold text-slate-950 mt-1">
+              <p className="font-mono tabular-nums text-lg font-bold text-white mt-1">
                 {isRefinancing
                   ? 'Garantia veículo'
                   : clampedDownPayment === 0
@@ -604,34 +604,34 @@ export function FinancingView({
               </p>
             </div>
             <div>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-zinc-400">
                 {isRefinancing
                   ? `Valor desejado (${months}x)`
                   : `Valor que será financiado (${months}x)`}
               </p>
-              <p className="font-mono tabular-nums text-2xl font-bold text-blue-700 mt-0.5">
+              <p className="font-mono tabular-nums text-2xl font-bold text-blue-400 mt-0.5">
                 {formatBRL(financedAmount)}
               </p>
             </div>
           </div>
 
-          <p className="text-xs text-slate-500 leading-relaxed">
+          <p className="text-xs text-zinc-400 leading-relaxed">
             O valor exato das parcelas só aparece depois da consulta real no seu CPF junto aos bancos ({profile.partnerBanks}). Agora preencha o Passo 2 ao lado.
           </p>
         </div>
 
         {/* Right: Required Personal Data Form for Real Bank Simulation */}
-        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 sm:p-6 lg:p-8">
+        <div className="lg:col-span-5 bg-[#121215] border border-zinc-800 rounded-xl p-4 sm:p-6 lg:p-8">
           {submitted ? (
             <div className="space-y-5">
-              <div className="w-10 h-10 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
+              <div className="w-10 h-10 rounded-lg bg-emerald-950/60 border border-emerald-800/80 flex items-center justify-center text-emerald-400">
                 <Check className="w-5 h-5" />
               </div>
               <div className="space-y-1.5">
-                <h2 className="font-display text-xl font-bold text-slate-950">
+                <h2 className="font-display text-xl font-bold text-white">
                   Ficha recebida para simulação
                 </h2>
-                <p className="text-sm text-slate-600 leading-relaxed">
+                <p className="text-sm text-zinc-400 leading-relaxed">
                   Seus dados (nome completo, CPF, data de nascimento e telefone) já estão com a equipe da <strong>{profile.brandName}</strong>. Vamos realizar a simulação nos bancos e enviar o retorno direto para o seu WhatsApp.
                 </p>
               </div>
@@ -651,7 +651,7 @@ export function FinancingView({
                     downloadBrokerVCard(profile);
                     setContactSaved(true);
                   }}
-                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors cursor-pointer"
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-blue-400 bg-blue-950/60 hover:bg-blue-900/60 border border-blue-800/80 rounded-lg transition-colors cursor-pointer"
                 >
                   <UserPlus className="w-4 h-4" />
                   {contactSaved
@@ -671,7 +671,7 @@ export function FinancingView({
                     setTradeInValue('');
                     setNotes('');
                   }}
-                  className="w-full py-2.5 px-4 text-sm font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer"
+                  className="w-full py-2.5 px-4 text-sm font-semibold text-zinc-300 bg-[#121215] border border-zinc-700 hover:bg-zinc-900/80 rounded-lg transition-colors cursor-pointer"
                 >
                   Fazer nova consulta
                 </button>
@@ -680,19 +680,19 @@ export function FinancingView({
           ) : (
             <form onSubmit={handleSubmit} noValidate className="space-y-4">
               <div>
-                <p className="text-xs font-semibold text-blue-700">
+                <p className="text-xs font-semibold text-blue-400">
                   Passo 2 de 2 · Seus dados
                 </p>
-                <h2 className="font-display text-xl font-bold text-slate-950 mt-1">
+                <h2 className="font-display text-xl font-bold text-white mt-1">
                   Informe seus 4 dados para simular
                 </h2>
-                <p className="text-xs text-slate-500 mt-1">
+                <p className="text-xs text-zinc-400 mt-1">
                   Usamos estes dados apenas para consultar sua aprovação nos bancos e te mandar o valor certinho no WhatsApp.
                 </p>
               </div>
 
               <div>
-                <label htmlFor="f-name" className="block text-xs font-semibold text-slate-800 mb-1">
+                <label htmlFor="f-name" className="block text-xs font-semibold text-zinc-200 mb-1">
                   1. Nome completo *
                 </label>
                 <input
@@ -706,13 +706,13 @@ export function FinancingView({
                     if (formError) setFormError(null);
                   }}
                   placeholder="Nome completo conforme documento"
-                  className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                  className="w-full px-3 py-2.5 text-sm border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="f-cpf" className="block text-xs font-semibold text-slate-800 mb-1">
+                  <label htmlFor="f-cpf" className="block text-xs font-semibold text-zinc-200 mb-1">
                     2. CPF *
                   </label>
                   <input
@@ -728,11 +728,11 @@ export function FinancingView({
                       if (formError) setFormError(null);
                     }}
                     placeholder="000.000.000-00"
-                    className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                    className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
                   />
                 </div>
                 <div>
-                  <label htmlFor="f-dob" className="block text-xs font-semibold text-slate-800 mb-1">
+                  <label htmlFor="f-dob" className="block text-xs font-semibold text-zinc-200 mb-1">
                     3. Data de nascimento *
                   </label>
                   <input
@@ -748,13 +748,13 @@ export function FinancingView({
                       if (formError) setFormError(null);
                     }}
                     placeholder="DD/MM/AAAA"
-                    className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                    className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="f-phone" className="block text-xs font-semibold text-slate-800 mb-1">
+                <label htmlFor="f-phone" className="block text-xs font-semibold text-zinc-200 mb-1">
                   4. Telefone / WhatsApp (com DDD) *
                 </label>
                 <input
@@ -769,12 +769,12 @@ export function FinancingView({
                     if (formError) setFormError(null);
                   }}
                   placeholder="(63) 99999-0000"
-                  className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                  className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
                 />
               </div>
 
               <div>
-                <label htmlFor="f-notes" className="block text-xs font-medium text-slate-700 mb-1">
+                <label htmlFor="f-notes" className="block text-xs font-medium text-zinc-300 mb-1">
                   Algum recado? <span className="text-slate-400 font-normal">(opcional)</span>
                 </label>
                 <textarea
@@ -783,13 +783,13 @@ export function FinancingView({
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Ex.: Tenho moto para dar na entrada, prefiro falar depois das 18h..."
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                  className="w-full px-3 py-2 text-sm border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
                 />
               </div>
 
               {!isRefinancing && (
-                <div className="space-y-3 p-3.5 rounded-lg bg-slate-50 border border-slate-200">
-                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+                <div className="space-y-3 p-3.5 rounded-lg bg-zinc-900/80 border border-zinc-800">
+                  <label className="flex items-center gap-2 text-xs font-semibold text-zinc-200 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={hasTradeIn}
@@ -797,15 +797,15 @@ export function FinancingView({
                         setHasTradeIn(e.target.checked);
                         if (formError) setFormError(null);
                       }}
-                      className="rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                      className="rounded border-zinc-700 text-blue-400 focus:ring-blue-700"
                     />
                     Tenho carro ou moto para dar de entrada
                   </label>
 
                   {hasTradeIn && (
-                    <div className="space-y-3 pt-2 border-t border-slate-200">
+                    <div className="space-y-3 pt-2 border-t border-zinc-800">
                       <div>
-                        <p className="text-xs font-medium text-slate-700 mb-1.5">
+                        <p className="text-xs font-medium text-zinc-300 mb-1.5">
                           O que você vai dar de entrada?
                         </p>
                         <div className="grid grid-cols-2 gap-2">
@@ -815,7 +815,7 @@ export function FinancingView({
                             className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
                               tradeInKind === 'Carro'
                                 ? 'bg-blue-700 text-white border-blue-700'
-                                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                                : 'bg-[#121215] text-zinc-300 border-zinc-700 hover:bg-zinc-900'
                             }`}
                           >
                             <Car className="w-3.5 h-3.5" />
@@ -827,7 +827,7 @@ export function FinancingView({
                             className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
                               tradeInKind === 'Moto'
                                 ? 'bg-blue-700 text-white border-blue-700'
-                                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                                : 'bg-[#121215] text-zinc-300 border-zinc-700 hover:bg-zinc-900'
                             }`}
                           >
                             <Bike className="w-3.5 h-3.5" />
@@ -838,21 +838,21 @@ export function FinancingView({
 
                       <div>
                         <div className="flex items-center justify-between gap-2 mb-1">
-                          <label htmlFor="f-trade-value" className="text-xs font-semibold text-slate-800">
+                          <label htmlFor="f-trade-value" className="text-xs font-semibold text-zinc-200">
                             Qual o valor {tradeInKind === 'Moto' ? 'da moto' : 'do carro'}? (R$) *
                           </label>
                           {parsedTradeInValue > 0 && (
                             <button
                               type="button"
                               onClick={() => setDownPayment(Math.min(parsedTradeInValue, maxDownPayment))}
-                              className="px-2.5 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md whitespace-nowrap cursor-pointer"
+                              className="px-2.5 py-1 text-[11px] font-semibold text-blue-400 bg-blue-950/60 hover:bg-blue-900/60 border border-blue-800/80 rounded-md whitespace-nowrap cursor-pointer"
                             >
                               Usar como entrada
                             </button>
                           )}
                         </div>
                         <div className="relative">
-                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-slate-500">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-zinc-400">
                             R$
                           </span>
                           <input
@@ -867,7 +867,7 @@ export function FinancingView({
                               if (formError) setFormError(null);
                             }}
                             placeholder={tradeInKind === 'Moto' ? 'Ex.: 15000' : 'Ex.: 35000'}
-                            className="w-full pl-9 pr-3 py-2 text-sm font-mono tabular-nums font-semibold bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                            className="w-full pl-9 pr-3 py-2 text-sm font-mono tabular-nums font-semibold bg-[#121215] border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
                           />
                         </div>
                       </div>
@@ -879,7 +879,7 @@ export function FinancingView({
               {formError && (
                 <div
                   role="alert"
-                  className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2"
+                  className="p-3 rounded-lg bg-red-950/60 border border-red-800/80 text-xs text-red-300 flex items-start gap-2"
                 >
                   <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                   <span>{formError}</span>

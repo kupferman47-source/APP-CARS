@@ -7,9 +7,17 @@
 }
 
 @layer base {
+  html {
+    color-scheme: dark;
+    background-color: #09090B;
+    color: #F4F4F5;
+  }
+
   html,
   body {
     font-family: var(--font-sans);
+    background-color: #09090B;
+    color: #F4F4F5;
     scroll-behavior: smooth;
     overflow-x: clip;
     -webkit-tap-highlight-color: transparent;
