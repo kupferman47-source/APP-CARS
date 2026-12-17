@@ -208,38 +208,81 @@ function cleanFirestoreData<T>(data: T): T {
   return JSON.parse(JSON.stringify(data));
 }
 
-// Split storage strategy:
-// - Browser IndexedDB keeps full HD photos (1440px) untouched for desktop downloads & high-res editing.
-// - Firestore stores compact mobile/Instagram-ready copies (~12 KiB cover + up to 4x ~16 KiB photos)
-//   so ALL 103 cars + multi-photo galleries consume ~7,900 KiB total (< 20% of 40k daily free write units).
-const MAX_INLINE_VEHICLE_CHARS = 18_000;
-const MAX_COVER_THUMB_CHARS = 12_000;
-const MAX_SINGLE_PHOTO_DOC_CHARS = 16_000;
+// Split storage strategy (v2 - Crisp WebP HD, zero cover duplication, quota-safe):
+// - Browser IndexedDB keeps full 1440px photos untouched on the broker's device.
+// - Firestore stores the cover ONCE in /vehicles/{id}.imageUrl (760px WebP, <= 32k chars / ~24 KiB binary ≈ 40 KiB JPEG)
+//   and up to 3 additional prioritized gallery photos in /vehicles/{id}/photos/p_01..p_03
+//   (960px WebP, <= 44k chars / ~33 KiB binary ≈ 55 KiB JPEG each).
+// - Total per 4-photo vehicle: ~175-190 KiB (~19k write units for 103 cars = <50% of 40k daily free cap),
+//   while cutting read units per visitor by ~50% and keeping photos sharp on phones and PDF catalogs.
+export const CLOUD_PHOTO_QUALITY_VERSION = 2;
+
+const MAX_INLINE_VEHICLE_CHARS = 38_000;
+const MAX_COVER_THUMB_CHARS = 32_000;
+const MAX_SINGLE_PHOTO_DOC_CHARS = 44_000;
 const MAX_CLOUD_PHOTOS_PER_VEHICLE = 4;
 
-async function shrinkDataUrlForFirestore(
+let cachedWebpSupport: boolean | null = null;
+
+function supportsWebpEncoding(): boolean {
+  if (cachedWebpSupport !== null) return cachedWebpSupport;
+  if (typeof document === 'undefined') {
+    cachedWebpSupport = false;
+    return false;
+  }
+  try {
+    const testCanvas = document.createElement('canvas');
+    testCanvas.width = 2;
+    testCanvas.height = 2;
+    cachedWebpSupport = testCanvas.toDataURL('image/webp', 0.8).startsWith('data:image/webp');
+  } catch {
+    cachedWebpSupport = false;
+  }
+  return cachedWebpSupport;
+}
+
+async function encodePhotoForFirestore(
   dataUrl: string,
   maxChars: number,
-  initialDim: number
+  variant: 'cover' | 'gallery'
 ): Promise<string> {
   if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
     return typeof dataUrl === 'string' ? dataUrl : '';
   }
-  if (dataUrl.length <= maxChars) return dataUrl;
   if (typeof document === 'undefined') return dataUrl;
+
+  const useWebp = supportsWebpEncoding();
+  const mimeType = useWebp ? 'image/webp' : 'image/jpeg';
+
+  // If already encoded in the preferred modern format and within size budget, keep as-is
+  if (dataUrl.startsWith(`data:${mimeType};`) && dataUrl.length <= maxChars) {
+    return dataUrl;
+  }
 
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
-      const natW = img.naturalWidth || img.width || 800;
-      const natH = img.naturalHeight || img.height || 600;
-      const attempts = [
-        { dim: initialDim, q: 0.6 },
-        { dim: Math.min(initialDim, 680), q: 0.54 },
-        { dim: Math.min(initialDim, 540), q: 0.48 },
-        { dim: Math.min(initialDim, 420), q: 0.44 },
-        { dim: Math.min(initialDim, 340), q: 0.4 },
-      ];
+      const natW = img.naturalWidth || img.width || 960;
+      const natH = img.naturalHeight || img.height || 720;
+
+      // Balanced WebP ladder: preserves crisp bodywork, dashboards, and plate stamps without blowing quota
+      const attempts =
+        variant === 'cover'
+          ? [
+              { dim: 760, q: useWebp ? 0.78 : 0.74 },
+              { dim: 720, q: useWebp ? 0.72 : 0.68 },
+              { dim: 660, q: useWebp ? 0.68 : 0.64 },
+              { dim: 600, q: useWebp ? 0.64 : 0.60 },
+              { dim: 540, q: useWebp ? 0.60 : 0.56 },
+            ]
+          : [
+              { dim: 960, q: useWebp ? 0.80 : 0.76 },
+              { dim: 880, q: useWebp ? 0.74 : 0.70 },
+              { dim: 800, q: useWebp ? 0.70 : 0.66 },
+              { dim: 720, q: useWebp ? 0.66 : 0.62 },
+              { dim: 640, q: useWebp ? 0.62 : 0.58 },
+            ];
+
       let best = dataUrl;
       for (const { dim, q } of attempts) {
         const scale = Math.min(1, dim / Math.max(natW, natH));
@@ -250,8 +293,10 @@ async function shrinkDataUrlForFirestore(
         canvas.height = h;
         const ctx = canvas.getContext('2d');
         if (!ctx) break;
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(img, 0, 0, w, h);
-        const out = canvas.toDataURL('image/jpeg', q);
+        const out = canvas.toDataURL(mimeType, q);
         best = out;
         if (out.length <= maxChars) {
           resolve(out);
@@ -275,6 +320,20 @@ function stripOriginalPhotoBlobs(photos: VehiclePhoto[]): VehiclePhoto[] {
     }));
 }
 
+export function hasUpgradableLocalPhotos(v: Vehicle): boolean {
+  const coverLen = typeof v.imageUrl === 'string' ? v.imageUrl.length : 0;
+  if (typeof v.imageUrl === 'string' && v.imageUrl && !v.imageUrl.startsWith('data:image/')) {
+    return true;
+  }
+  if (coverLen > 14_000) return true;
+  if (Array.isArray(v.photos)) {
+    return v.photos.some(
+      (p) => typeof p?.dataUrl === 'string' && p.dataUrl.length > 18_000
+    );
+  }
+  return false;
+}
+
 async function prepareVehicleAndGalleryDocs(vehicle: Vehicle): Promise<{
   summaryDoc: Record<string, unknown>;
   photoDocs: Array<{ id: string; data: { slotId: string; label: string; dataUrl: string; order: number } }>;
@@ -289,39 +348,56 @@ async function prepareVehicleAndGalleryDocs(vehicle: Vehicle): Promise<{
     (typeof baseVehicle.imageUrl === 'string' && baseVehicle.imageUrl) ||
     (typeof rawPhotos[0]?.dataUrl === 'string' ? rawPhotos[0].dataUrl : '');
 
-  // Strip originalDataUrl from any inline payload before sizing check
-  const compactBase: Record<string, unknown> = {
-    ...baseVehicle,
-    photos: rawPhotos,
-    imageUrl: rawCover,
-  };
+  const firstSlotId = rawPhotos[0]?.slotId || baseVehicle.coverSlotId || 'capa-importada';
+  const firstLabel = rawPhotos[0]?.label || baseVehicle.coverLabel || 'Foto Principal (Capa)';
 
-  if (JSON.stringify(compactBase).length <= MAX_INLINE_VEHICLE_CHARS && rawPhotos.length <= 3) {
+  // Fast path for non-data-URL (hosted asset) single/few-photo vehicles that are already tiny
+  const hasOnlyExternalUrls =
+    rawCover &&
+    !rawCover.startsWith('data:image/') &&
+    rawPhotos.every((p) => !p.dataUrl.startsWith('data:image/'));
+
+  if (hasOnlyExternalUrls && JSON.stringify({ ...baseVehicle, photos: rawPhotos, imageUrl: rawCover }).length <= MAX_INLINE_VEHICLE_CHARS) {
     return {
       summaryDoc: {
-        ...compactBase,
+        ...baseVehicle,
+        imageUrl: rawCover,
+        coverSlotId: firstSlotId,
+        coverLabel: firstLabel,
+        photos: rawPhotos,
         hasCloudGallery: false,
+        cloudPhotoQuality: CLOUD_PHOTO_QUALITY_VERSION,
       },
       photoDocs: [],
     };
   }
 
-  const compactCover = await shrinkDataUrlForFirestore(rawCover, MAX_COVER_THUMB_CHARS, 420);
-  const photoDocs: Array<{
-    id: string;
-    data: { slotId: string; label: string; dataUrl: string; order: number };
-  }> = [];
+  // Encode cover ONCE in crisp 960px WebP (stored in summaryDoc.imageUrl, never duplicated)
+  const crispCover = await encodePhotoForFirestore(rawCover, MAX_COVER_THUMB_CHARS, 'cover');
 
-  // Prioritize the 3 catalog photos (Externa 1, Externa 2, Painel inteiro) inside the 4-photo cloud budget
-  // so mobile devices and reloads ALWAYS have the full dashboard photo and 2 exterior angles.
+  // Build prioritized photo list (up to 4 total: index 0 = cover, indices 1..3 = gallery subcollection)
   const prioritizedPhotos: VehiclePhoto[] = [];
   const addedUrls = new Set<string>();
+  const addedSlots = new Set<string>();
+
   const addIfNew = (photo: VehiclePhoto | undefined) => {
-    if (!photo || !photo.dataUrl || addedUrls.has(photo.dataUrl)) return;
+    if (!photo || !photo.dataUrl) return;
+    if (addedUrls.has(photo.dataUrl)) return;
+    const slotKey = (photo.slotId || '').trim().toLowerCase();
+    if (slotKey && addedSlots.has(slotKey)) return;
     addedUrls.add(photo.dataUrl);
+    if (slotKey) addedSlots.add(slotKey);
     prioritizedPhotos.push(photo);
   };
 
+  // Always reserve index 0 for the cover photo
+  if (rawPhotos[0]) {
+    addIfNew(rawPhotos[0]);
+  } else if (rawCover) {
+    addIfNew({ slotId: firstSlotId, label: firstLabel, dataUrl: rawCover });
+  }
+
+  // Next prioritize the 3 PDF catalog angles (Externa 1, Externa 2, Painel inteiro)
   if (Array.isArray(baseVehicle.catalogPhotoSlotIds) && baseVehicle.catalogPhotoSlotIds.length > 0) {
     for (const sid of baseVehicle.catalogPhotoSlotIds) {
       const target = rawPhotos.find(
@@ -330,19 +406,17 @@ async function prepareVehicleAndGalleryDocs(vehicle: Vehicle): Promise<{
       addIfNew(target);
     }
   } else if (rawPhotos.length > MAX_CLOUD_PHOTOS_PER_VEHICLE) {
-    // Always include cover (0), a different exterior angle, and a full dashboard photo (if labeled)
-    addIfNew(rawPhotos[0]);
+    const rearOrOtherExt = rawPhotos.find((p, idx) => {
+      if (idx === 0) return false;
+      const meta = `${p.slotId || ''} ${p.label || ''}`.toLowerCase();
+      return /traseir|lateral|dianteira-direita|3\/4/i.test(meta);
+    });
     const fullDash = rawPhotos.find((p) => {
       const meta = `${p.slotId || ''} ${p.label || ''}`.toLowerCase();
       return (
         /painel|volante|multim[ií]dia|cockpit|console/i.test(meta) &&
         !/hod[oô]metro|od[oô]metro|veloc[ií]metro|quilometragem|instrumentos|\bkm\b/i.test(meta)
       );
-    });
-    const rearOrOtherExt = rawPhotos.find((p, idx) => {
-      if (idx === 0) return false;
-      const meta = `${p.slotId || ''} ${p.label || ''}`.toLowerCase();
-      return /traseir|lateral|dianteira-direita|3\/4/i.test(meta);
     });
     addIfNew(rearOrOtherExt);
     addIfNew(fullDash);
@@ -353,39 +427,43 @@ async function prepareVehicleAndGalleryDocs(vehicle: Vehicle): Promise<{
     addIfNew(p);
   }
 
-  const photosToStore = prioritizedPhotos.slice(0, MAX_CLOUD_PHOTOS_PER_VEHICLE);
-  for (let i = 0; i < photosToStore.length; i++) {
-    const p = photosToStore[i];
+  // Only store the additional gallery photos (indices 1..3) in /vehicles/{id}/photos
+  // because index 0 (the cover) is already stored in crisp 960px WebP in summaryDoc.imageUrl
+  const additionalPhotos = prioritizedPhotos.slice(1, MAX_CLOUD_PHOTOS_PER_VEHICLE);
+  const photoDocs: Array<{
+    id: string;
+    data: { slotId: string; label: string; dataUrl: string; order: number };
+  }> = [];
+
+  for (let i = 0; i < additionalPhotos.length; i++) {
+    const p = additionalPhotos[i];
     const url = typeof p?.dataUrl === 'string' ? p.dataUrl : '';
     if (!url) continue;
-    const fitUrl = await shrinkDataUrlForFirestore(url, MAX_SINGLE_PHOTO_DOC_CHARS, 760);
-    if (fitUrl.length > 150_000) continue; // strict quota guard
+    const fitUrl = await encodePhotoForFirestore(url, MAX_SINGLE_PHOTO_DOC_CHARS, 'gallery');
+    if (fitUrl.length > 180_000) continue; // strict Firestore 1 MiB & quota guard
+    const orderIdx = i + 1;
     photoDocs.push({
-      id: `p_${String(i).padStart(2, '0')}`,
+      id: `p_${String(orderIdx).padStart(2, '0')}`,
       data: {
-        slotId: p.slotId || (i === 0 ? 'capa-importada' : `foto-${String(i + 1).padStart(2, '0')}`),
-        label: p.label || (i === 0 ? 'Foto Principal (Capa)' : `Foto ${i + 1}`),
+        slotId: p.slotId || `foto-${String(orderIdx + 1).padStart(2, '0')}`,
+        label: p.label || `Foto ${orderIdx + 1}`,
         dataUrl: fitUrl,
-        order: i,
+        order: orderIdx,
       },
     });
   }
 
-  const firstLabel = rawPhotos[0]?.label || 'Foto Principal (Capa)';
-  const firstSlotId = rawPhotos[0]?.slotId || 'capa-importada';
-
   const summaryDoc: Record<string, unknown> = {
     ...baseVehicle,
-    imageUrl: compactCover,
-    photos: compactCover
-      ? [{ slotId: firstSlotId, label: firstLabel, dataUrl: compactCover }]
-      : [],
-    hasCloudGallery: photoDocs.length > 1,
+    imageUrl: crispCover,
+    coverSlotId: firstSlotId,
+    coverLabel: firstLabel,
+    // Keep summaryDoc.photos empty in Firestore so the cover is NEVER stored twice;
+    // normalizeVehicle() reconstructs photos = [cover] automatically on load.
+    photos: [],
+    hasCloudGallery: photoDocs.length > 0,
+    cloudPhotoQuality: CLOUD_PHOTO_QUALITY_VERSION,
   };
-
-  if (JSON.stringify(summaryDoc).length > 90_000) {
-    summaryDoc.photos = [];
-  }
 
   return { summaryDoc, photoDocs };
 }
@@ -400,13 +478,19 @@ function isVehicleSummaryAlreadySynced(localV: Vehicle, cloudV: Vehicle | undefi
   if (expectsCloudGallery && !cloudV.hasCloudGallery && (cloudV.photos?.length ?? 0) <= 1) {
     return false;
   }
+  // Automatically upgrade legacy low-res v1 cloud photos when this device has sharp originals
+  if ((cloudV.cloudPhotoQuality ?? 1) < CLOUD_PHOTO_QUALITY_VERSION && hasUpgradableLocalPhotos(localV)) {
+    return false;
+  }
   if (
     cloudV.status !== localV.status ||
     cloudV.listingPrice !== localV.listingPrice ||
     cloudV.fipePrice !== localV.fipePrice ||
     cloudV.brand !== localV.brand ||
     cloudV.model !== localV.model ||
-    cloudV.year !== localV.year
+    cloudV.year !== localV.year ||
+    Boolean(cloudV.catalogPhotosLocked) !== Boolean(localV.catalogPhotosLocked) ||
+    JSON.stringify(cloudV.catalogPhotoSlotIds || []) !== JSON.stringify(localV.catalogPhotoSlotIds || [])
   ) {
     return false;
   }
@@ -434,28 +518,83 @@ export async function loadCloudVehicles(): Promise<Vehicle[] | null> {
   }
 }
 
-export async function loadVehicleGalleryFromCloud(vehicleId: string): Promise<VehiclePhoto[] | null> {
+export async function loadVehicleGalleryFromCloud(
+  vehicleId: string,
+  coverFallback?: VehiclePhoto
+): Promise<VehiclePhoto[] | null> {
   if (!db || !vehicleId) return null;
   try {
     const photosRef = collection(db, 'vehicles', vehicleId, 'photos');
     const q = query(photosRef, orderBy('order', 'asc'), limit(15));
     const snap = await getDocs(q);
-    if (snap.empty) return null;
-    const photos: VehiclePhoto[] = [];
+    if (snap.empty) return coverFallback?.dataUrl ? [coverFallback] : null;
+
+    const rawEntries: Array<VehiclePhoto & { order: number }> = [];
     snap.forEach((docSnap) => {
       const data = docSnap.data() as {
         slotId?: string;
         label?: string;
         dataUrl?: string;
+        order?: number;
       };
       if (typeof data.dataUrl === 'string' && data.dataUrl) {
-        photos.push({
+        rawEntries.push({
           slotId: data.slotId || docSnap.id,
           label: data.label || 'Foto do veículo',
           dataUrl: data.dataUrl,
+          order: typeof data.order === 'number' ? data.order : 99,
         });
       }
     });
+
+    if (rawEntries.length === 0) {
+      return coverFallback?.dataUrl ? [coverFallback] : null;
+    }
+
+    const photos: VehiclePhoto[] = [];
+    const firstEntry = rawEntries[0];
+    const hasLegacyCoverDoc = firstEntry.order === 0;
+
+    if (coverFallback?.dataUrl) {
+      if (hasLegacyCoverDoc) {
+        // Legacy v1 doc has p_00 — keep whichever copy (summary vs p_00) is sharper, without duplicating
+        const useSummaryCover = coverFallback.dataUrl.length >= firstEntry.dataUrl.length;
+        photos.push({
+          slotId: useSummaryCover ? coverFallback.slotId : firstEntry.slotId,
+          label: useSummaryCover ? coverFallback.label : firstEntry.label,
+          dataUrl: useSummaryCover ? coverFallback.dataUrl : firstEntry.dataUrl,
+        });
+        for (let i = 1; i < rawEntries.length; i++) {
+          photos.push({
+            slotId: rawEntries[i].slotId,
+            label: rawEntries[i].label,
+            dataUrl: rawEntries[i].dataUrl,
+          });
+        }
+      } else {
+        // New v2 doc stores crisp 960px cover in summaryDoc.imageUrl and p_01..p_03 in subcollection
+        photos.push(coverFallback);
+        const coverSlotLower = (coverFallback.slotId || '').toLowerCase();
+        for (const entry of rawEntries) {
+          if (entry.dataUrl === coverFallback.dataUrl) continue;
+          if (coverSlotLower && entry.slotId.toLowerCase() === coverSlotLower) continue;
+          photos.push({
+            slotId: entry.slotId,
+            label: entry.label,
+            dataUrl: entry.dataUrl,
+          });
+        }
+      }
+    } else {
+      for (const entry of rawEntries) {
+        photos.push({
+          slotId: entry.slotId,
+          label: entry.label,
+          dataUrl: entry.dataUrl,
+        });
+      }
+    }
+
     return photos.length > 0 ? photos : null;
   } catch (err) {
     console.warn(`Failed to load gallery for ${vehicleId}:`, err);
@@ -463,9 +602,17 @@ export async function loadVehicleGalleryFromCloud(vehicleId: string): Promise<Ve
   }
 }
 
+function isDocumentNotFoundError(error: unknown): boolean {
+  const code = (error as { code?: string } | null)?.code;
+  if (code === 'not-found') return true;
+  const msg = error instanceof Error ? error.message : String(error ?? '');
+  return /no document to update|not-found/i.test(msg);
+}
+
 export async function updateVehicleMetadataInCloud(
   vehicleId: string,
-  patch: Partial<Vehicle>
+  patch: Partial<Vehicle>,
+  fallbackVehicle?: Vehicle
 ): Promise<void> {
   if (!db || !vehicleId || isFirestoreQuotaBlocked()) return;
   try {
@@ -475,6 +622,12 @@ export async function updateVehicleMetadataInCloud(
   } catch (err) {
     if (isQuotaExhaustedError(err)) {
       markFirestoreQuotaBlocked();
+      return;
+    }
+    if (isDocumentNotFoundError(err)) {
+      if (fallbackVehicle) {
+        await saveSingleVehicleToCloud({ ...fallbackVehicle, ...patch }).catch(() => {});
+      }
       return;
     }
     handleFirestoreError(err, OperationType.UPDATE, `vehicles/${vehicleId}`);
@@ -495,15 +648,14 @@ export async function saveSingleVehicleToCloud(
     await setDoc(vRef, summaryDoc, { merge: true });
 
     if (photoDocs.length > 0) {
-      for (let i = 0; i < photoDocs.length; i += 3) {
-        const batch = writeBatch(db);
-        const chunk = photoDocs.slice(i, i + 3);
-        for (const pDoc of chunk) {
-          const pRef = doc(db, 'vehicles', vehicle.id, 'photos', pDoc.id);
-          batch.set(pRef, pDoc.data);
-        }
-        await batch.commit();
+      const batch = writeBatch(db);
+      // Clean up any legacy low-res p_00 cover duplicate from v1 syncs
+      batch.delete(doc(db, 'vehicles', vehicle.id, 'photos', 'p_00'));
+      for (const pDoc of photoDocs) {
+        const pRef = doc(db, 'vehicles', vehicle.id, 'photos', pDoc.id);
+        batch.set(pRef, pDoc.data);
       }
+      await batch.commit();
     }
     return {};
   } catch (err) {

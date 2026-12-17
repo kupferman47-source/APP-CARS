@@ -311,19 +311,65 @@ function clampCoord(value: unknown): number {
   return Math.max(0, Math.min(1000, Math.round(n)));
 }
 
+function formatSingleLineError(err: unknown): string {
+  if (!err) return 'Erro desconhecido';
+  if (typeof err === 'string') return err.replace(/\s+/g, ' ').trim().slice(0, 260);
+  if (typeof err === 'object') {
+    const rec = err as Record<string, unknown>;
+    const nested =
+      rec.error && typeof rec.error === 'object'
+        ? (rec.error as Record<string, unknown>)
+        : null;
+    const status = rec.status ?? rec.statusCode ?? nested?.code ?? nested?.status;
+    const msg =
+      (typeof nested?.message === 'string' && nested.message) ||
+      (typeof rec.message === 'string' && rec.message) ||
+      '';
+    const cleanMsg = msg.replace(/\s+/g, ' ').trim().slice(0, 220);
+    if (status && cleanMsg) return `[HTTP ${String(status)}] ${cleanMsg}`;
+    if (cleanMsg) return cleanMsg;
+    try {
+      return JSON.stringify(err).replace(/\s+/g, ' ').slice(0, 260);
+    } catch {
+      return String(err).replace(/\s+/g, ' ').slice(0, 260);
+    }
+  }
+  return String(err).replace(/\s+/g, ' ').slice(0, 260);
+}
+
 function isRateLimitError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
-  const anyErr = err as { status?: number; message?: string };
-  if (anyErr.status === 429) return true;
-  const msg = typeof anyErr.message === 'string' ? anyErr.message : String(err);
-  return msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED');
+  const rec = err as Record<string, unknown>;
+  const nested =
+    rec.error && typeof rec.error === 'object'
+      ? (rec.error as Record<string, unknown>)
+      : null;
+  if (rec.status === 429 || rec.statusCode === 429 || nested?.code === 429) return true;
+  const summary = formatSingleLineError(err);
+  return /429|RESOURCE_EXHAUSTED|rate_limit|quota/i.test(summary);
+}
+
+function isRetryableModelError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const rec = err as Record<string, unknown>;
+  const nested =
+    rec.error && typeof rec.error === 'object'
+      ? (rec.error as Record<string, unknown>)
+      : null;
+  const code = Number(rec.status ?? rec.statusCode ?? nested?.code ?? 0);
+  if ([404, 500, 502, 503, 504].includes(code)) return true;
+  const summary = formatSingleLineError(err);
+  return /404|NOT_FOUND|500|502|503|504|UNAVAILABLE|OVERLOADED|INTERNAL/i.test(summary);
+}
+
+function stripJsonCodeFences(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+  return fenced ? fenced[1].trim() : trimmed;
 }
 
 function extractRetryDelaySeconds(err: unknown): number {
-  const msg =
-    err && typeof err === 'object' && 'message' in err
-      ? String((err as { message?: unknown }).message ?? '')
-      : String(err ?? '');
+  const msg = formatSingleLineError(err);
   const match = /retry in\s+(\d+(?:\.\d+)?)s/i.exec(msg) || /retryDelay["':\s]+(\d+)s/i.exec(msg);
   if (match) {
     const parsed = Math.ceil(Number(match[1]));
@@ -348,6 +394,7 @@ async function generateVisionJson(
   responseSchema: Record<string, unknown>
 ): Promise<string> {
   let lastRateLimitErr: unknown = null;
+  let lastRetryableErr: unknown = null;
 
   for (const model of GEMINI_VISION_MODELS) {
     try {
@@ -359,22 +406,24 @@ async function generateVisionJson(
           responseSchema,
         },
       });
-      return (response.text ?? '{}').trim();
+      return stripJsonCodeFences(response.text ?? '{}');
     } catch (err) {
       if (isRateLimitError(err)) {
         lastRateLimitErr = err;
         continue;
       }
-      // If a model alias is temporarily unavailable (404), try the next model in the list
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('404') || msg.includes('NOT_FOUND')) {
+      if (isRetryableModelError(err)) {
+        lastRetryableErr = err;
         continue;
       }
       throw err;
     }
   }
 
-  throw new QuotaExceededError(extractRetryDelaySeconds(lastRateLimitErr));
+  if (lastRateLimitErr) {
+    throw new QuotaExceededError(extractRetryDelaySeconds(lastRateLimitErr));
+  }
+  throw lastRetryableErr ?? new Error('Nenhum modelo de visão disponível no momento.');
 }
 
 function sanitizeCorners(raw: unknown): PlateCorners | undefined {
@@ -558,7 +607,7 @@ Exclude odometer/km numbers and factory car badges. Return empty array if none.`
           retryAfterSeconds: error.retryAfterSeconds,
         });
       }
-      console.error('Error in /api/protect-photo:', error);
+      console.warn('Error in /api/protect-photo:', formatSingleLineError(error));
       return res.status(500).json({
         error: 'Não foi possível analisar a foto automaticamente neste momento.',
       });
@@ -668,7 +717,7 @@ Exclude odometer/km numbers, interior photos without plates, and factory car bad
           retryAfterSeconds: error.retryAfterSeconds,
         });
       }
-      console.error('Error in /api/protect-photos-batch:', error);
+      console.warn('Error in /api/protect-photos-batch:', formatSingleLineError(error));
       return res.status(500).json({
         error: 'Não foi possível analisar as fotos automaticamente neste momento.',
       });
@@ -754,7 +803,7 @@ Regras obrigatórias:
         }
       );
 
-      const parsed = JSON.parse(rawText) as Record<string, unknown>;
+      const parsed = JSON.parse(stripJsonCodeFences(rawText)) as Record<string, unknown>;
       return res.json(parsed);
     } catch (error) {
       if (error instanceof QuotaExceededError) {
@@ -763,7 +812,7 @@ Regras obrigatórias:
           retryAfterSeconds: error.retryAfterSeconds,
         });
       }
-      console.error('Error in /api/quick-describe-vehicle:', error);
+      console.warn('Error in /api/quick-describe-vehicle:', formatSingleLineError(error));
       return res.status(500).json({
         error: 'Não foi possível ler os dados das fotos agora. Preencha manualmente.',
       });
@@ -849,6 +898,7 @@ Retorne APENAS o JSON com os índices exatos entre: [${validIndices.join(', ')}]
 
       let rawText = '';
       let lastRateLimitErr: unknown = null;
+      let lastRetryableErr: unknown = null;
 
       for (const model of GEMINI_VISION_MODELS) {
         try {
@@ -865,11 +915,15 @@ Retorne APENAS o JSON com os índices exatos entre: [${validIndices.join(', ')}]
               schema,
             },
           });
-          rawText = (interaction.output_text || '').trim();
+          rawText = stripJsonCodeFences(interaction.output_text || '');
           if (rawText) break;
         } catch (err) {
           if (isRateLimitError(err)) {
             lastRateLimitErr = err;
+            continue;
+          }
+          if (isRetryableModelError(err)) {
+            lastRetryableErr = err;
             continue;
           }
           throw err;
@@ -879,6 +933,9 @@ Retorne APENAS o JSON com os índices exatos entre: [${validIndices.join(', ')}]
       if (!rawText) {
         if (lastRateLimitErr) {
           throw new QuotaExceededError(extractRetryDelaySeconds(lastRateLimitErr));
+        }
+        if (lastRetryableErr) {
+          throw lastRetryableErr;
         }
         return res.status(502).json({ error: 'Resposta vazia da análise visual das fotos.' });
       }
@@ -916,7 +973,14 @@ Retorne APENAS o JSON com os índices exatos entre: [${validIndices.join(', ')}]
           retryAfterSeconds: error.retryAfterSeconds,
         });
       }
-      console.error('Error in /api/catalog/select-photos:', error);
+      if (isRateLimitError(error)) {
+        const retryAfter = extractRetryDelaySeconds(error);
+        return res.status(429).json({
+          error: `Limite temporário da API atingido. Aguarde ${retryAfter}s e tente novamente.`,
+          retryAfterSeconds: retryAfter,
+        });
+      }
+      console.warn('Error in /api/catalog/select-photos:', formatSingleLineError(error));
       return res.status(500).json({
         error: 'Não foi possível analisar as imagens do veículo agora.',
       });
@@ -1633,7 +1697,7 @@ Retorne APENAS o JSON com os índices exatos entre: [${validIndices.join(', ')}]
         alternatives,
       });
     } catch (error) {
-      console.error('Error in /api/fipe/lookup:', error);
+      console.warn('Error in /api/fipe/lookup:', formatSingleLineError(error));
       return res.status(502).json({
         error: 'Não foi possível consultar a Tabela FIPE agora. Tente novamente em instantes.',
       });

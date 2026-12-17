@@ -57,6 +57,10 @@ export interface Vehicle {
   tradeInMaxValue?: number;
   hasCloudGallery?: boolean;
   cloudGalleryLoaded?: boolean;
+  /** Cloud image quality schema version (2 = crisp WebP HD without cover duplication) */
+  cloudPhotoQuality?: number;
+  coverSlotId?: string;
+  coverLabel?: string;
   /** Ordered slotIds for the 3 catalog PDF photos: [Externa 1, Externa 2, Painel inteiro] */
   catalogPhotoSlotIds?: string[];
   /** True when the broker manually chose/locked the 3 catalog photos in preview */

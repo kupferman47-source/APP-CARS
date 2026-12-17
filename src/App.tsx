@@ -28,6 +28,7 @@ import { VehicleDetailModal } from './components/VehicleDetailModal';
 import { SellerIntakeView } from './components/SellerIntakeView';
 import { FinancingView } from './components/FinancingView';
 import { BrokerPanelView } from './components/BrokerPanelView';
+import { StandaloneCatalogView } from './components/StandaloneCatalogView';
 import { downloadBrokerVCard } from './utils/formatters';
 import { identifyCatalogPhotosVisually } from './utils/catalogPhotoVision';
 import {
@@ -37,8 +38,6 @@ import {
   saveSingleVehicleToCloud,
   updateVehicleMetadataInCloud,
   deleteVehicleFromCloud,
-  subscribeToCloudVehicles,
-  loadCloudLeads,
   saveLeadToCloud,
   deleteLeadFromCloud,
   subscribeToCloudLeads,
@@ -47,6 +46,8 @@ import {
   loadCloudProfile,
   saveProfileToCloud,
   isFirestoreQuotaBlocked,
+  CLOUD_PHOTO_QUALITY_VERSION,
+  hasUpgradableLocalPhotos,
 } from './utils/firebaseSync';
 
 const STORAGE_KEYS = {
@@ -98,13 +99,22 @@ async function loadVehiclesFromIdb(): Promise<Vehicle[] | null> {
 }
 
 function normalizeVehicle(v: Vehicle): Vehicle {
-  const photos = Array.isArray(v.photos)
+  let photos = Array.isArray(v.photos)
     ? v.photos.filter((p) => p && typeof p.dataUrl === 'string' && p.dataUrl.length > 0)
     : [];
   const imageUrl =
     typeof v.imageUrl === 'string' && v.imageUrl.length > 0
       ? v.imageUrl
       : photos[0]?.dataUrl || '';
+  if (photos.length === 0 && imageUrl) {
+    photos = [
+      {
+        slotId: v.coverSlotId || 'capa-importada',
+        label: v.coverLabel || 'Foto Principal (Capa)',
+        dataUrl: imageUrl,
+      },
+    ];
+  }
   return {
     ...v,
     imageUrl,
@@ -153,7 +163,17 @@ function mergeVehiclesPreservingGalleries(
     if (!rawIncoming?.id) continue;
     const incoming = normalizeVehicle(rawIncoming);
     const localMatch = existingMap.get(incoming.id);
-    if (
+    const cloudUpgradedPhotoQuality =
+      localMatch &&
+      (incoming.cloudPhotoQuality ?? 1) > (localMatch.cloudPhotoQuality ?? 1) &&
+      (incoming.imageUrl?.length ?? 0) > (localMatch.imageUrl?.length ?? 0);
+
+    if (cloudUpgradedPhotoQuality) {
+      mergedMap.set(incoming.id, {
+        ...incoming,
+        cloudGalleryLoaded: false,
+      });
+    } else if (
       localMatch &&
       (localMatch.cloudGalleryLoaded ||
         getVehiclePhotoRichnessScore(localMatch) > getVehiclePhotoRichnessScore(incoming))
@@ -228,7 +248,22 @@ function normalizeBrandProfile(prof: BrokerProfile): { profile: BrokerProfile; m
   };
 }
 
+function isExclusiveCatalogRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const path = window.location.pathname.toLowerCase();
+  const params = new URLSearchParams(window.location.search);
+  const hash = window.location.hash.toLowerCase();
+  return (
+    path === '/catalogo' ||
+    path.startsWith('/catalogo/') ||
+    params.get('catalogo') === '1' ||
+    params.has('catalogo') ||
+    hash === '#catalogo'
+  );
+}
+
 export default function App() {
+  const [exclusiveCatalogMode] = useState<boolean>(() => isExclusiveCatalogRoute());
   const [activeSection, setActiveSection] = useState<AppSection>('vitrine');
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
 
@@ -325,12 +360,10 @@ export default function App() {
   }, [prospects]);
 
   // Cloud Firestore Sync across devices (Phone, Tablet, Desktop, Vercel)
-  const isSyncingFromCloudRef = useRef(false);
   const [pendingCloudSyncCount, setPendingCloudSyncCount] = useState(0);
 
   useEffect(() => {
     let active = true;
-    let unsubVehicles: () => void = () => {};
 
     async function bootstrapVehiclesSync() {
       // 1. Hydrate IndexedDB FIRST so imported 100+ stocks are never lost before cloud merge
@@ -352,7 +385,7 @@ export default function App() {
         isHydratingIdbRef.current = false;
       }
 
-      // 2. Load Cloud Firestore vehicles once and merge cleanly
+      // 2. Single one-time getDocs read of Cloud Firestore vehicles (avoids doubling reads with onSnapshot)
       let cloudVehicles: Vehicle[] | null = null;
       try {
         cloudVehicles = await loadCloudVehicles();
@@ -374,48 +407,19 @@ export default function App() {
           if (!inCloud) return true;
           const localHasFullGallery = (v.photos?.length ?? 0) > 1;
           const cloudMissingFullGallery = !inCloud.hasCloudGallery && (inCloud.photos?.length ?? 0) <= 1;
-          return localHasFullGallery && cloudMissingFullGallery;
+          const cloudNeedsQualityUpgrade =
+            (inCloud.cloudPhotoQuality ?? 1) < CLOUD_PHOTO_QUALITY_VERSION &&
+            hasUpgradableLocalPhotos(v);
+          return (localHasFullGallery && cloudMissingFullGallery) || cloudNeedsQualityUpgrade;
         });
 
         setPendingCloudSyncCount(missingOrIncomplete.length);
       } else {
         setPendingCloudSyncCount(latestLocal.length);
       }
-
-      // 3. Attach live listener after initial hydration (no duplicate reads before IDB settles)
-      unsubVehicles = subscribeToCloudVehicles((liveVehicles) => {
-        if (isHydratingIdbRef.current) return;
-        if (liveVehicles && liveVehicles.length > 0 && !isSyncingFromCloudRef.current) {
-          isSyncingFromCloudRef.current = true;
-          setVehicles((prev) => mergeVehiclesPreservingGalleries(liveVehicles, prev));
-          setTimeout(() => {
-            isSyncingFromCloudRef.current = false;
-          }, 500);
-        }
-      });
     }
 
     void bootstrapVehiclesSync();
-
-    // 4. Hydrate + live-sync Leads (so every buyer simulation contact appears in real time), plus Prospects and Profile
-    void loadCloudLeads().then((cloudLeads) => {
-      if (!active) return;
-      if (cloudLeads && cloudLeads.length > 0) {
-        setLeads((prev) => mergeLeadsPreservingLocal(cloudLeads, prev, deletedLeadIdsRef.current));
-      }
-    });
-
-    const unsubLeads = subscribeToCloudLeads((liveLeads) => {
-      if (!active || !liveLeads || liveLeads.length === 0) return;
-      setLeads((prev) => mergeLeadsPreservingLocal(liveLeads, prev, deletedLeadIdsRef.current));
-    });
-
-    void loadCloudProspects().then((cloudProspects) => {
-      if (!active) return;
-      if (cloudProspects && cloudProspects.length > 0) {
-        setProspects(cloudProspects);
-      }
-    });
 
     void loadCloudProfile().then((prof) => {
       if (!active) return;
@@ -430,11 +434,32 @@ export default function App() {
 
     return () => {
       active = false;
-      unsubVehicles();
-      unsubLeads();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Load leads & prospects ONLY when the broker opens the Painel (saves Firestore reads on public Vitrine/Catalogo visits)
+  useEffect(() => {
+    if (activeSection !== 'painel') return;
+    let active = true;
+
+    const unsubLeads = subscribeToCloudLeads((liveLeads) => {
+      if (!active || !liveLeads || liveLeads.length === 0) return;
+      setLeads((prev) => mergeLeadsPreservingLocal(liveLeads, prev, deletedLeadIdsRef.current));
+    });
+
+    void loadCloudProspects().then((cloudProspects) => {
+      if (!active) return;
+      if (cloudProspects && cloudProspects.length > 0) {
+        setProspects(cloudProspects);
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubLeads();
+    };
+  }, [activeSection]);
 
   const handleEnsureVehiclePhotos = (vehicleId: string): Promise<Vehicle | null> => {
     const current = vehiclesRef.current.find((v) => v.id === vehicleId);
@@ -447,7 +472,14 @@ export default function App() {
 
     const promise = (async (): Promise<Vehicle | null> => {
       try {
-        const cloudPhotos = await loadVehicleGalleryFromCloud(vehicleId);
+        const coverFallback: VehiclePhoto | undefined = current.imageUrl
+          ? {
+              slotId: current.coverSlotId || current.photos?.[0]?.slotId || 'capa-importada',
+              label: current.coverLabel || current.photos?.[0]?.label || 'Foto Principal (Capa)',
+              dataUrl: current.imageUrl,
+            }
+          : undefined;
+        const cloudPhotos = await loadVehicleGalleryFromCloud(vehicleId, coverFallback);
         if (!cloudPhotos || cloudPhotos.length === 0) {
           return vehiclesRef.current.find((v) => v.id === vehicleId) ?? current;
         }
@@ -455,7 +487,7 @@ export default function App() {
         const hydratedVehicle: Vehicle = {
           ...latest,
           photos: cloudPhotos,
-          imageUrl: latest.imageUrl || cloudPhotos[0]?.dataUrl || '',
+          imageUrl: cloudPhotos[0]?.dataUrl || latest.imageUrl || '',
           hasCloudGallery: cloudPhotos.length > 1,
           cloudGalleryLoaded: true,
         };
@@ -548,10 +580,22 @@ export default function App() {
           }
         : prev
     );
-    void updateVehicleMetadataInCloud(vehicleId, {
-      catalogPhotoSlotIds: cleanSlotIds,
-      catalogPhotosLocked: locked,
-    });
+    const existingForCatalog = vehiclesRef.current.find((v) => v.id === vehicleId);
+    const updatedForCatalog = existingForCatalog
+      ? {
+          ...existingForCatalog,
+          catalogPhotoSlotIds: cleanSlotIds,
+          catalogPhotosLocked: locked,
+        }
+      : undefined;
+    void updateVehicleMetadataInCloud(
+      vehicleId,
+      {
+        catalogPhotoSlotIds: cleanSlotIds,
+        catalogPhotosLocked: locked,
+      },
+      updatedForCatalog
+    );
   };
 
   const autoCurateCatalogPhotosForVehicle = (vehicle: Vehicle) => {
@@ -681,8 +725,11 @@ export default function App() {
   };
 
   const handleUpdateVehicleStatus = (id: string, status: VehicleStatus) => {
+    hasMutatedVehiclesRef.current = true;
+    const existing = vehiclesRef.current.find((v) => v.id === id);
+    const updatedVehicle = existing ? { ...existing, status } : undefined;
     setVehicles((prev) => prev.map((v) => (v.id === id ? { ...v, status } : v)));
-    void updateVehicleMetadataInCloud(id, { status });
+    void updateVehicleMetadataInCloud(id, { status }, updatedVehicle);
   };
 
   const handleDeleteVehicle = (id: string) => {
@@ -728,28 +775,23 @@ export default function App() {
           : v.licensePlate,
     });
 
-    let metadataPatch: Partial<Vehicle> | null = null;
-    setVehicles((prev) =>
-      prev.map((v) => {
-        if (v.id !== id) return v;
-        const next = applyPatch(v);
-        metadataPatch = {
-          brand: next.brand,
-          model: next.model,
-          version: next.version,
-          year: next.year,
-          highlights: next.highlights,
-          commissionType: next.commissionType,
-          commissionValue: next.commissionValue,
-          fipePrice: next.fipePrice,
-          listingPrice: next.listingPrice,
-          licensePlate: next.licensePlate,
-        };
-        return next;
-      })
-    );
-    if (metadataPatch) {
-      void updateVehicleMetadataInCloud(id, metadataPatch);
+    const existing = vehiclesRef.current.find((v) => v.id === id);
+    const updatedVehicle = existing ? applyPatch(existing) : undefined;
+    setVehicles((prev) => prev.map((v) => (v.id === id ? applyPatch(v) : v)));
+    if (updatedVehicle) {
+      const metadataPatch: Partial<Vehicle> = {
+        brand: updatedVehicle.brand,
+        model: updatedVehicle.model,
+        version: updatedVehicle.version,
+        year: updatedVehicle.year,
+        highlights: updatedVehicle.highlights,
+        commissionType: updatedVehicle.commissionType,
+        commissionValue: updatedVehicle.commissionValue,
+        fipePrice: updatedVehicle.fipePrice,
+        listingPrice: updatedVehicle.listingPrice,
+        licensePlate: updatedVehicle.licensePlate,
+      };
+      void updateVehicleMetadataInCloud(id, metadataPatch, updatedVehicle);
     }
     setSelectedVehicle((prev) => (prev && prev.id === id ? applyPatch(prev) : prev));
   };
@@ -875,6 +917,26 @@ export default function App() {
       // Ignore IDB errors
     });
   };
+
+  if (exclusiveCatalogMode) {
+    return (
+      <>
+        <StandaloneCatalogView
+          vehicles={vehicles}
+          profile={profile}
+          onSelectVehicle={handleSelectVehicle}
+          onEnsureVehiclePhotos={handleEnsureVehiclePhotos}
+        />
+        <VehicleDetailModal
+          vehicle={selectedVehicle}
+          profile={profile}
+          onClose={() => handleSelectVehicle(null)}
+          onCreateLead={handleCreateLead}
+          onEnsureVehiclePhotos={handleEnsureVehiclePhotos}
+        />
+      </>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F172A]">

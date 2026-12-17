@@ -50,6 +50,7 @@ import type {
   VehicleStatus,
 } from '../types';
 import {
+  buildCatalogStatusShareText,
   buildVehicleShareUrl,
   buildWhatsAppHref,
   calculateCommissionAmount,
@@ -61,6 +62,11 @@ import {
   formatListingPrice,
   formatMileage,
   formatNegotiationSummary,
+  getExclusiveCatalogUrl,
+  isAiStudioPreviewHost,
+  loadSavedPublicCatalogOrigin,
+  PUBLIC_CATALOG_DEFAULT_ORIGIN,
+  savePublicCatalogOrigin,
   type AdChannel,
 } from '../utils/formatters';
 import { PARTNER_BANKS_LIST } from '../data/initialData';
@@ -330,6 +336,15 @@ export function BrokerPanelView({
   const [cloudSyncProgress, setCloudSyncProgress] = useState<{ done: number; total: number } | null>(null);
   const [cloudSyncNotice, setCloudSyncNotice] = useState<string | null>(null);
   const [cloudQuotaBlocked, setCloudQuotaBlocked] = useState<boolean>(() => isFirestoreQuotaBlocked());
+  const [catalogShareOpen, setCatalogShareOpen] = useState(false);
+  const [catalogLinkCopied, setCatalogLinkCopied] = useState(false);
+  const [catalogStatusCopied, setCatalogStatusCopied] = useState(false);
+  const [publicDomainInput, setPublicDomainInput] = useState<string>(() => {
+    if (typeof window !== 'undefined' && !isAiStudioPreviewHost(window.location.hostname)) {
+      return window.location.origin;
+    }
+    return loadSavedPublicCatalogOrigin() || PUBLIC_CATALOG_DEFAULT_ORIGIN;
+  });
 
   useEffect(() => {
     setCloudQuotaBlocked(isFirestoreQuotaBlocked());
@@ -1233,8 +1248,8 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
         const totalOnCloud = result.savedCount + result.skippedCount;
         setCloudSyncNotice(
           result.savedCount > 0
-            ? `✓ Sucesso! ${result.savedCount} novo(s) veículo(s) enviado(s) (${totalOnCloud} no total na nuvem).`
-            : `✓ Todos os ${totalOnCloud} veículos e suas fotos já estão sincronizados no Firebase.`
+            ? `✓ Sucesso! ${result.savedCount} veículo(s) sincronizado(s) com fotos em alta nitidez (${totalOnCloud} no total na nuvem).`
+            : `✓ Todos os ${totalOnCloud} veículos e suas fotos em alta nitidez já estão sincronizados no Firebase.`
         );
         setTimeout(() => setCloudSyncNotice(null), 8000);
       } else if (result.savedCount > 0) {
@@ -2228,6 +2243,32 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           </button>
           <button
             type="button"
+            onClick={async () => {
+              const url = getExclusiveCatalogUrl(publicDomainInput);
+              setCatalogShareOpen((prev) => !prev);
+              const ok = await copyTextSafely(url);
+              if (ok) {
+                setCatalogLinkCopied(true);
+                setTimeout(() => setCatalogLinkCopied(false), 2600);
+              }
+            }}
+            title="Copiar link exclusivo do catálogo para postar no Status do WhatsApp e grupos"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer shadow-xs"
+          >
+            {catalogLinkCopied ? (
+              <>
+                <Check className="w-4 h-4 shrink-0" />
+                Link copiado!
+              </>
+            ) : (
+              <>
+                <Link2 className="w-4 h-4 shrink-0" />
+                Link Catálogo (Status)
+              </>
+            )}
+          </button>
+          <button
+            type="button"
             onClick={() => {
               if (vehicleTypeFilter === 'motos') setNewBody('Moto');
               else if (vehicleTypeFilter === 'cars' && newBody === 'Moto') setNewBody('SUV');
@@ -2242,6 +2283,91 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
         </div>
       </div>
 
+      {catalogShareOpen && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3.5 space-y-3 text-xs text-emerald-950">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="space-y-1 min-w-0 flex-1">
+              <p className="font-bold text-emerald-950">
+                Link exclusivo do catálogo (sem menu de corretor — pronto para Status do WhatsApp, Instagram e grupos)
+              </p>
+              <p className="font-mono text-xs text-emerald-900 bg-white border border-emerald-200 rounded-lg px-2.5 py-1.5 break-all select-all">
+                {getExclusiveCatalogUrl(publicDomainInput)}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await copyTextSafely(getExclusiveCatalogUrl(publicDomainInput));
+                  if (ok) {
+                    setCatalogLinkCopied(true);
+                    setTimeout(() => setCatalogLinkCopied(false), 2400);
+                  }
+                }}
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              >
+                {catalogLinkCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {catalogLinkCopied ? 'Link copiado!' : 'Copiar link'}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const publishedCount = vehicles.filter((v) => v.status === 'published').length;
+                  const text = buildCatalogStatusShareText(
+                    profile,
+                    publishedCount,
+                    getExclusiveCatalogUrl(publicDomainInput)
+                  );
+                  const ok = await copyTextSafely(text);
+                  if (ok) {
+                    setCatalogStatusCopied(true);
+                    setTimeout(() => setCatalogStatusCopied(false), 2600);
+                  }
+                }}
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-emerald-900 bg-white hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              >
+                {catalogStatusCopied ? <Check className="w-3.5 h-3.5" /> : <MessageCircle className="w-3.5 h-3.5" />}
+                {catalogStatusCopied ? 'Texto copiado!' : 'Copiar texto p/ Status'}
+              </button>
+              <a
+                href="/catalogo"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-emerald-900 bg-white hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors whitespace-nowrap"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Visualizar catálogo
+              </a>
+              <button
+                type="button"
+                onClick={() => setCatalogShareOpen(false)}
+                aria-label="Fechar caixa do link do catálogo"
+                className="p-1.5 text-emerald-800 hover:text-emerald-950 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-emerald-200/80 flex flex-col sm:flex-row sm:items-center gap-2">
+            <label htmlFor="public-catalog-domain" className="text-[11px] font-semibold text-emerald-900 whitespace-nowrap">
+              Seu domínio ativo na Vercel:
+            </label>
+            <input
+              id="public-catalog-domain"
+              type="text"
+              value={publicDomainInput}
+              onChange={(e) => {
+                setPublicDomainInput(e.target.value);
+                savePublicCatalogOrigin(e.target.value);
+              }}
+              placeholder="https://usadofacil.vercel.app"
+              className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono bg-white border border-emerald-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            />
+          </div>
+        </div>
+      )}
+
       {cloudQuotaBlocked && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs leading-relaxed bg-amber-50 border-amber-300 text-amber-950">
           <div className="space-y-1">
@@ -2249,7 +2375,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
               Cota diária gratuita do Firebase (40.000 gravações/dia) atingida temporariamente
             </p>
             <p className="text-amber-900">
-              O limite gratuito reinicia automaticamente à meia-noite (horário do Pacífico, ~05h em Brasília). Otimizamos as imagens (~85% mais leves) para os próximos envios caberem dentro da cota diária. Se preferir liberar agora, faça upgrade do banco no Console do Firebase.
+              O limite gratuito reinicia automaticamente à meia-noite (horário do Pacífico, ~05h em Brasília). As fotos são enviadas em formato WebP de alta nitidez sem duplicações para caber na cota diária. Se preferir liberar agora, faça upgrade do banco no Console do Firebase.
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <a

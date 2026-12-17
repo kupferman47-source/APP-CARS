@@ -57,20 +57,7 @@ export function StorefrontView({
   const [customMaxPrice, setCustomMaxPrice] = useState<string>('');
   const [sortBy, setSortBy] = useState<SortOption>('recentes');
   const [copiedVehicleId, setCopiedVehicleId] = useState<string | null>(null);
-  const [openedFromDirectLink] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    const path = window.location.pathname.toLowerCase();
-    const params = new URLSearchParams(window.location.search);
-    const hash = window.location.hash.toLowerCase();
-    return (
-      path === '/catalogo' ||
-      path.startsWith('/catalogo/') ||
-      params.get('catalogo') === '1' ||
-      params.has('catalogo') ||
-      hash === '#catalogo'
-    );
-  });
-  const [catalogPreviewOpen, setCatalogPreviewOpen] = useState<boolean>(() => openedFromDirectLink);
+  const [catalogPreviewOpen, setCatalogPreviewOpen] = useState<boolean>(false);
 
   const activeMaxPrice = useMemo(() => {
     if (!maxPricePreset) return null;
@@ -542,23 +529,10 @@ export function StorefrontView({
         profile={profile}
         filterLabel={catalogFilterLabel}
         readOnly
-        defaultViewMode={openedFromDirectLink ? 'all' : 'single'}
+        defaultViewMode="single"
         onEnsureVehiclePhotos={onEnsureVehiclePhotos}
         onUpdateCatalogPhotos={onUpdateCatalogPhotos}
-        onClose={() => {
-          setCatalogPreviewOpen(false);
-          try {
-            const url = new URL(window.location.href);
-            if (url.pathname.toLowerCase().startsWith('/catalogo') || url.searchParams.has('catalogo')) {
-              url.pathname = '/';
-              url.searchParams.delete('catalogo');
-              url.hash = '';
-              window.history.replaceState({}, '', url.toString());
-            }
-          } catch {
-            // Ignore history API restrictions
-          }
-        }}
+        onClose={() => setCatalogPreviewOpen(false)}
       />
     </div>
   );

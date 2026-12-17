@@ -23,6 +23,7 @@ import {
   copyTextSafely,
   formatListingPrice,
   formatMileage,
+  getExclusiveCatalogUrl,
   inferVehicleCompleteness,
 } from '../utils/formatters';
 import {
@@ -716,21 +717,18 @@ export function CatalogPdfPreviewModal({
               <button
                 type="button"
                 onClick={async () => {
-                  const catalogUrl = `${window.location.origin}/catalogo`;
+                  const catalogUrl = getExclusiveCatalogUrl();
                   const ok = await copyTextSafely(catalogUrl);
                   if (ok) {
                     setCatalogLinkCopied(true);
                     setTimeout(() => setCatalogLinkCopied(false), 2400);
-                    const isAiStudioPreview = /\.run\.app$/i.test(window.location.hostname) && /^ais-(dev|pre)-/i.test(window.location.hostname);
                     setFeedback({
                       tone: 'info',
-                      message: isAiStudioPreview
-                        ? `Link copiado (${catalogUrl}). Para abrir no celular sem tela de verificação do Google, publique o app (ex.: Vercel) e use /catalogo no seu domínio.`
-                        : `Link direto do catálogo copiado (${catalogUrl})! Pode colar direto nos grupos, WhatsApp e bio do Instagram.`,
+                      message: `Link exclusivo do catálogo copiado (${catalogUrl})! Pode colar direto no Status do WhatsApp, grupos e bio do Instagram.`,
                     });
                   }
                 }}
-                title="Copiar link direto do catálogo (/catalogo)"
+                title="Copiar link exclusivo do catálogo (/catalogo)"
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition-colors cursor-pointer whitespace-nowrap"
               >
                 {catalogLinkCopied ? (

@@ -106,6 +106,85 @@ export function buildWhatsAppShareHref(message: string): string {
   return `https://wa.me/?text=${encodeURIComponent(message)}`;
 }
 
+export const PUBLIC_CATALOG_ORIGIN_STORAGE_KEY = 'paraiso_public_catalog_origin_v1';
+export const PUBLIC_CATALOG_DEFAULT_ORIGIN = 'https://usadofacil.vercel.app';
+
+export function isAiStudioPreviewHost(hostname?: string): boolean {
+  const host =
+    hostname ?? (typeof window !== 'undefined' ? window.location.hostname : '');
+  return /\.run\.app$/i.test(host) && /^ais-(dev|pre)-/i.test(host);
+}
+
+export function normalizeOriginInput(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withProtocol);
+    return parsed.origin;
+  } catch {
+    return trimmed.replace(/\/catalogo.*$/i, '');
+  }
+}
+
+export function loadSavedPublicCatalogOrigin(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return localStorage.getItem(PUBLIC_CATALOG_ORIGIN_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function savePublicCatalogOrigin(raw: string): string {
+  const normalized = normalizeOriginInput(raw);
+  if (typeof window !== 'undefined') {
+    try {
+      if (normalized) {
+        localStorage.setItem(PUBLIC_CATALOG_ORIGIN_STORAGE_KEY, normalized);
+      } else {
+        localStorage.removeItem(PUBLIC_CATALOG_ORIGIN_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage error
+    }
+  }
+  return normalized;
+}
+
+export function getExclusiveCatalogUrl(customOrigin?: string): string {
+  const cleanCustom = normalizeOriginInput(customOrigin || '');
+  if (cleanCustom) {
+    return `${cleanCustom}/catalogo`;
+  }
+  if (typeof window === 'undefined') {
+    return `${PUBLIC_CATALOG_DEFAULT_ORIGIN}/catalogo`;
+  }
+  if (!isAiStudioPreviewHost(window.location.hostname)) {
+    return `${window.location.origin}/catalogo`;
+  }
+  const saved = normalizeOriginInput(loadSavedPublicCatalogOrigin());
+  return `${saved || PUBLIC_CATALOG_DEFAULT_ORIGIN}/catalogo`;
+}
+
+export function buildCatalogStatusShareText(
+  profile: BrokerProfile,
+  vehicleCount: number,
+  catalogUrl: string
+): string {
+  const countLine =
+    vehicleCount > 0
+      ? `Confira nosso catálogo atualizado com ${vehicleCount} veículo${vehicleCount === 1 ? '' : 's'} disponíveis:`
+      : 'Confira nosso catálogo atualizado de veículos disponíveis:';
+
+  return `${profile.brandName}
+${countLine}
+${catalogUrl}
+
+Financiamos em até 60x · Facilitamos entrada no cartão em até 12x · Documentos em dia, só transferir!
+WhatsApp: ${profile.whatsappNumber}`;
+}
+
 export function buildVehicleShareUrl(vehicleId: string): string {
   if (typeof window === 'undefined') return `?veiculo=${encodeURIComponent(vehicleId)}`;
   const url = new URL(window.location.href);
