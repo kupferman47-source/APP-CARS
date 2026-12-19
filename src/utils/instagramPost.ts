@@ -1028,7 +1028,7 @@ export async function renderStatusLateralCardCanvas(
   cursorY += 6;
   ctx.fillStyle = '#CBD5E1';
   ctx.font = `500 22px ${FONT_STACK}`;
-  const specs = [formatMileage(vehicle.mileage), vehicle.transmission, vehicle.fuel]
+  const specs = [formatMileage(vehicle.mileage), vehicle.transmission, vehicle.fuel, vehicle.color]
     .filter(Boolean)
     .join('  •  ');
   ctx.fillText(truncateToWidth(ctx, specs, contentW), padX, cursorY);
@@ -1399,7 +1399,6 @@ export async function saveInstagramFilesToVehicleFolder(params: {
 }
 
 export function canUseNativeFileShare(files: File[]): boolean {
-  if (!isMobileShareDevice()) return false;
   if (typeof navigator === 'undefined') return false;
   if (typeof navigator.share !== 'function') return false;
   if (typeof navigator.canShare !== 'function') return false;
@@ -1407,6 +1406,35 @@ export function canUseNativeFileShare(files: File[]): boolean {
     return navigator.canShare({ files });
   } catch {
     return false;
+  }
+}
+
+function getErrorName(err: unknown): string {
+  if (err && typeof err === 'object' && 'name' in err) {
+    return String((err as { name?: unknown }).name || '');
+  }
+  return '';
+}
+
+/**
+ * Invokes Web Share API with ONLY `{ files: [file] }` and NO async work before
+ * `navigator.share()` so iOS Safari and Android Chrome keep the user gesture alive
+ * and display WhatsApp (Status / Chat) in the native share sheet.
+ */
+export async function shareStatusImageNatively(
+  file: File
+): Promise<'shared' | 'cancelled' | 'needs_tap' | 'unsupported'> {
+  if (!canUseNativeFileShare([file])) {
+    return 'unsupported';
+  }
+  try {
+    await navigator.share({ files: [file] });
+    return 'shared';
+  } catch (err) {
+    const name = getErrorName(err);
+    if (name === 'AbortError') return 'cancelled';
+    if (name === 'NotAllowedError' || name === 'InvalidStateError') return 'needs_tap';
+    return 'unsupported';
   }
 }
 
@@ -1420,32 +1448,29 @@ export async function shareOrDownloadInstagramFiles(params: {
 }> {
   const { files, caption, title } = params;
 
-  let copiedCaption = false;
-  const copyPromise = copyTextSafely(caption).then((ok) => {
-    copiedCaption = ok;
-  });
-
   if (canUseNativeFileShare(files)) {
     try {
+      // On iOS/mobile, passing `{ files }` without `text` prevents iOS from hiding WhatsApp/Instagram
       const shareData: ShareData = isIOSDevice()
-        ? { files, title }
-        : { files, title, text: caption };
+        ? { files }
+        : { files, title };
       await navigator.share(shareData);
-      await copyPromise;
+      const copiedCaption = await copyTextSafely(caption);
       return { mode: 'shared', copiedCaption };
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        await copyPromise;
+      const name = getErrorName(err);
+      if (name === 'AbortError') {
+        const copiedCaption = await copyTextSafely(caption);
         return { mode: 'cancelled', copiedCaption };
       }
-      if (err instanceof DOMException && err.name === 'NotAllowedError') {
-        await copyPromise;
+      if (name === 'NotAllowedError' || name === 'InvalidStateError') {
+        const copiedCaption = await copyTextSafely(caption);
         return { mode: 'needs_tap', copiedCaption };
       }
     }
   }
 
-  await copyPromise;
+  const copiedCaption = await copyTextSafely(caption);
   triggerFilesDownload(files);
   return { mode: 'downloaded', copiedCaption };
 }

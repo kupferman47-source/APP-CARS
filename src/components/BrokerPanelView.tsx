@@ -98,7 +98,12 @@ import {
   subscribeQuotaBlocked,
 } from '../utils/firebaseSync';
 import { buildVehicleCatalogPdf } from '../utils/catalogPdf';
-import { triggerBlobDownload } from '../utils/instagramPost';
+import {
+  buildStatusLateralImageFile,
+  canUseNativeFileShare,
+  shareStatusImageNatively,
+  triggerBlobDownload,
+} from '../utils/instagramPost';
 import { CatalogPdfPreviewModal } from './CatalogPdfPreviewModal';
 
 interface BrokerPanelViewProps {
@@ -284,6 +289,16 @@ export function BrokerPanelView({
   const [copiedCardVehicleId, setCopiedCardVehicleId] = useState<string | null>(null);
   const [confirmDeleteVehicleId, setConfirmDeleteVehicleId] = useState<string | null>(null);
   const [syncingRowVehicleId, setSyncingRowVehicleId] = useState<string | null>(null);
+  const [loadingGalleryVehicleId, setLoadingGalleryVehicleId] = useState<string | null>(null);
+  const [sharingStatusVehicleId, setSharingStatusVehicleId] = useState<string | null>(null);
+  const [statusShareModal, setStatusShareModal] = useState<{
+    title: string;
+    file: File;
+    dataUrl: string;
+    canNativeShare: boolean;
+    hint?: string;
+  } | null>(null);
+  const readyStatusFileRef = useRef<{ key: string; file: File; dataUrl: string } | null>(null);
 
   // Fast broker vehicle creation form
   const [newBrand, setNewBrand] = useState('');
@@ -1325,6 +1340,83 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
       });
     } finally {
       setSyncingRowVehicleId(null);
+    }
+  };
+
+  const handleLoadCardGallery = async (vehicleId: string) => {
+    if (!onEnsureVehiclePhotos || loadingGalleryVehicleId === vehicleId) return;
+    setLoadingGalleryVehicleId(vehicleId);
+    try {
+      await onEnsureVehiclePhotos(vehicleId);
+    } finally {
+      setLoadingGalleryVehicleId((prev) => (prev === vehicleId ? null : prev));
+    }
+  };
+
+  const handleQuickShareWhatsAppStatus = async (vehicle: Vehicle, selectedPhotoUrl?: string) => {
+    if (sharingStatusVehicleId) return;
+    setSharingStatusVehicleId(vehicle.id);
+    setImportNotice(null);
+
+    const title = `${vehicle.brand} ${vehicle.model} ${vehicle.year}`.trim();
+    const photoUrl = selectedPhotoUrl || vehicle.photos?.[0]?.dataUrl || vehicle.imageUrl;
+    const cacheKey = `${vehicle.id}::${photoUrl.slice(0, 120)}::${calculateListingPrice(vehicle)}`;
+
+    try {
+      let cached =
+        readyStatusFileRef.current?.key === cacheKey ? readyStatusFileRef.current : null;
+
+      if (!cached) {
+        const built = await buildStatusLateralImageFile({
+          vehicle,
+          profile,
+          photoUrl,
+        });
+        cached = { key: cacheKey, file: built.file, dataUrl: built.dataUrl };
+        readyStatusFileRef.current = cached;
+      }
+
+      const canShare = canUseNativeFileShare([cached.file]);
+
+      if (canShare) {
+        const result = await shareStatusImageNatively(cached.file);
+        if (result === 'shared') {
+          readyStatusFileRef.current = null;
+          setImportNotice({
+            tone: 'success',
+            message: `✓ Arte de ${title} enviada! Escolha WhatsApp → Meu Status para publicar.`,
+          });
+          return;
+        }
+        if (result === 'cancelled') {
+          return;
+        }
+        // Browser expired the gesture while rendering canvas: show instant modal with 0ms synchronous Share button!
+        setStatusShareModal({
+          title,
+          file: cached.file,
+          dataUrl: cached.dataUrl,
+          canNativeShare: true,
+          hint: 'Arte pronta! Toque no botão verde abaixo para abrir o WhatsApp direto sem baixar.',
+        });
+        return;
+      }
+
+      // Browser does not support Web Share API with files (e.g., desktop Chrome/Firefox or embedded webview)
+      setStatusShareModal({
+        title,
+        file: cached.file,
+        dataUrl: cached.dataUrl,
+        canNativeShare: false,
+        hint: 'Este navegador não permite abrir o WhatsApp direto (funciona direto no Safari do iPhone ou Chrome do Android fora de abas internas). Você pode salvar a arte abaixo.',
+      });
+    } catch {
+      setImportNotice({
+        tone: 'error',
+        message: `Não foi possível gerar a imagem de Status de ${title} agora. Tente novamente.`,
+      });
+    } finally {
+      setSharingStatusVehicleId(null);
     }
   };
 
@@ -3278,7 +3370,9 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     <div className="pt-3 border-t border-zinc-800/70 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[11px] font-semibold text-zinc-400">
-                          Fotos do anúncio ({photosList.length})
+                          {v.hasCloudGallery && !v.cloudGalleryLoaded && photosList.length <= 1
+                            ? 'Fotos do anúncio (capa + galeria na nuvem)'
+                            : `Fotos do anúncio (${photosList.length})`}
                         </span>
                         <button
                           type="button"
@@ -3336,6 +3430,30 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                             </button>
                           );
                         })}
+
+                        {v.hasCloudGallery && !v.cloudGalleryLoaded && photosList.length <= 1 && onEnsureVehiclePhotos && (
+                          <button
+                            type="button"
+                            disabled={loadingGalleryVehicleId === v.id}
+                            onClick={() => handleLoadCardGallery(v.id)}
+                            title="Baixar as demais fotos deste veículo da nuvem"
+                            className="w-24 h-14 rounded-lg border border-blue-700/80 bg-blue-950/60 hover:bg-blue-900/70 text-blue-200 flex flex-col items-center justify-center shrink-0 transition-colors cursor-pointer px-1.5"
+                          >
+                            {loadingGalleryVehicleId === v.id ? (
+                              <>
+                                <Loader2 className="w-4 h-4 animate-spin text-blue-300" />
+                                <span className="text-[10px] font-semibold mt-0.5">Baixando...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Images className="w-4 h-4 text-blue-300" />
+                                <span className="text-[10px] font-semibold mt-0.5 leading-tight text-center">
+                                  Mais fotos
+                                </span>
+                              </>
+                            )}
+                          </button>
+                        )}
 
                         <button
                           type="button"
@@ -3454,14 +3572,29 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
                     {/* Bottom Card Actions: Clear Primary Posting + Quick Share/Edit/Delete */}
                     <div className="pt-3 border-t border-zinc-800/70 space-y-2.5">
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <button
+                          type="button"
+                          disabled={Boolean(sharingStatusVehicleId)}
+                          onClick={() => handleQuickShareWhatsAppStatus(v, activePhoto?.dataUrl)}
+                          title="Gerar a foto com referências e valor e enviar direto para o Status do WhatsApp (no celular abre o WhatsApp sem precisar baixar antes)"
+                          className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 rounded-xl shadow-xs transition-all cursor-pointer"
+                        >
+                          {sharingStatusVehicleId === v.id ? (
+                            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                          ) : (
+                            <MessageCircle className="w-4 h-4 shrink-0" />
+                          )}
+                          {sharingStatusVehicleId === v.id ? 'Preparando...' : 'Status Whats'}
+                        </button>
+
                         <button
                           type="button"
                           onClick={() => openAdGeneratorFor(v.id, 'instagram')}
-                          className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-gradient-to-r from-pink-600 via-rose-600 to-amber-500 hover:from-pink-700 hover:via-rose-700 hover:to-amber-600 rounded-xl shadow-xs transition-all cursor-pointer"
+                          className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-gradient-to-r from-pink-600 via-rose-600 to-amber-500 hover:from-pink-700 hover:via-rose-700 hover:to-amber-600 rounded-xl shadow-xs transition-all cursor-pointer"
                         >
                           <Instagram className="w-4 h-4 shrink-0" />
-                          Postar no Instagram
+                          Instagram
                         </button>
 
                         <button
@@ -3475,7 +3608,9 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                           className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-200 bg-[#121215] border border-zinc-700 hover:bg-zinc-900/80 rounded-xl transition-colors cursor-pointer"
                         >
                           <Images className="w-4 h-4 text-blue-400 shrink-0" />
-                          Ver fotos ({photosList.length})
+                          {v.hasCloudGallery && !v.cloudGalleryLoaded && photosList.length <= 1
+                            ? 'Ver fotos'
+                            : `Fotos (${photosList.length})`}
                         </button>
 
                         <button
@@ -3489,7 +3624,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                               : 'bg-[#121215] text-zinc-200 border-zinc-700 hover:bg-zinc-900/80'
                           }`}
                         >
-                          {isEditing ? 'Fechar edição' : 'Editar veículo'}
+                          {isEditing ? 'Fechar edição' : 'Editar'}
                         </button>
                       </div>
 
@@ -5421,6 +5556,115 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
         onUpdateCatalogPhotos={onUpdateCatalogPhotos}
         onClose={() => setCatalogPreviewOpen(false)}
       />
+
+      {/* Instant WhatsApp Status Share Modal (guarantees 0ms synchronous navigator.share on iOS/Android) */}
+      {statusShareModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Enviar Status WhatsApp — ${statusShareModal.title}`}
+          className="fixed inset-0 z-[70] bg-black/85 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setStatusShareModal(null)}
+        >
+          <div
+            className="w-full max-w-sm bg-[#121215] border border-zinc-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[92vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-emerald-400 uppercase tracking-wide">
+                  Status WhatsApp
+                </p>
+                <p className="text-sm font-semibold text-white truncate">
+                  {statusShareModal.title}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStatusShareModal(null)}
+                aria-label="Fechar"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:bg-zinc-800 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 flex-1 min-h-0 flex items-center justify-center bg-black/60 overflow-hidden">
+              <img
+                src={statusShareModal.dataUrl}
+                alt={`Arte Status — ${statusShareModal.title}`}
+                className="max-h-[54vh] w-auto rounded-xl border border-zinc-800 shadow-lg object-contain"
+              />
+            </div>
+
+            <div className="p-4 border-t border-zinc-800 space-y-2.5 bg-[#121215]">
+              {statusShareModal.hint && (
+                <p className="text-[11px] text-zinc-300 leading-snug text-center">
+                  {statusShareModal.hint}
+                </p>
+              )}
+
+              {statusShareModal.canNativeShare && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const file = statusShareModal.file;
+                    const title = statusShareModal.title;
+                    // Synchronous 0ms call inside tap handler so iOS Safari / Android Chrome open WhatsApp directly
+                    void navigator
+                      .share({ files: [file] })
+                      .then(() => {
+                        readyStatusFileRef.current = null;
+                        setStatusShareModal(null);
+                        setImportNotice({
+                          tone: 'success',
+                          message: `✓ Arte de ${title} compartilhada! Escolha WhatsApp → Meu Status.`,
+                        });
+                      })
+                      .catch((err: unknown) => {
+                        const name =
+                          err && typeof err === 'object' && 'name' in err
+                            ? String((err as { name?: unknown }).name || '')
+                            : '';
+                        if (name !== 'AbortError') {
+                          setStatusShareModal((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  canNativeShare: false,
+                                  hint: 'Seu navegador bloqueou o envio direto nesta aba. Abra direto no Safari/Chrome pelo link da Vercel ou toque em "Salvar imagem" abaixo.',
+                                }
+                              : null
+                          );
+                        }
+                      });
+                  }}
+                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-xl shadow-sm transition-colors cursor-pointer"
+                >
+                  <MessageCircle className="w-4 h-4 shrink-0" />
+                  Abrir direto no WhatsApp Status
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  triggerBlobDownload(statusShareModal.file, statusShareModal.file.name);
+                  setStatusShareModal(null);
+                  setImportNotice({
+                    tone: 'success',
+                    message: `Imagem Status de ${statusShareModal.title} salva na galeria.`,
+                  });
+                }}
+                className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-zinc-300 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 rounded-xl transition-colors cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                Salvar imagem no aparelho
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
