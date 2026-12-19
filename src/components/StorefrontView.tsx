@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Banknote, Check, Eye, Link2, Search, Share2, SlidersHorizontal, X } from 'lucide-react';
-import type { AppSection, BodyType, BrokerProfile, Vehicle } from '../types';
+import { ArrowRight, Banknote, Check, Link2, Search, Share2, SlidersHorizontal, X } from 'lucide-react';
+import type { AppSection, BodyType, BrokerProfile, BuyerLead, Vehicle } from '../types';
 import { HERO_IMAGE_PATH } from '../data/initialData';
 import {
   buildVehicleShareMessage,
@@ -13,15 +13,15 @@ import {
   formatMileage,
   formatNegotiationSummary,
 } from '../utils/formatters';
-import { CatalogPdfPreviewModal } from './CatalogPdfPreviewModal';
+import { PartnerBanksBanner } from './PartnerBanksBanner';
 import { VehicleImage } from './VehicleImage';
+import { VipInlineBanner } from './VipLeadCapture';
 
 interface StorefrontViewProps {
   vehicles: Vehicle[];
   profile: BrokerProfile;
   onSelectVehicle: (vehicle: Vehicle) => void;
-  onEnsureVehiclePhotos?: (vehicleId: string) => void | Promise<unknown>;
-  onUpdateCatalogPhotos?: (vehicleId: string, slotIds: string[], locked: boolean) => void;
+  onCreateLead: (lead: Omit<BuyerLead, 'id' | 'createdAt' | 'stage'>) => void;
   onNavigate: (section: AppSection) => void;
 }
 
@@ -47,8 +47,7 @@ export function StorefrontView({
   vehicles,
   profile,
   onSelectVehicle,
-  onEnsureVehiclePhotos,
-  onUpdateCatalogPhotos,
+  onCreateLead,
   onNavigate,
 }: StorefrontViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -57,7 +56,6 @@ export function StorefrontView({
   const [customMaxPrice, setCustomMaxPrice] = useState<string>('');
   const [sortBy, setSortBy] = useState<SortOption>('recentes');
   const [copiedVehicleId, setCopiedVehicleId] = useState<string | null>(null);
-  const [catalogPreviewOpen, setCatalogPreviewOpen] = useState<boolean>(false);
 
   const activeMaxPrice = useMemo(() => {
     if (!maxPricePreset) return null;
@@ -118,19 +116,6 @@ export function StorefrontView({
     return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [publishedVehicles, searchQuery, bodyFilter, activeMaxPrice, sortBy]);
 
-  const catalogPreviewVehicles = useMemo(
-    () => (filteredVehicles.length > 0 ? filteredVehicles : publishedVehicles),
-    [filteredVehicles, publishedVehicles]
-  );
-
-  const catalogFilterLabel = useMemo(() => {
-    const filterParts: string[] = [];
-    if (bodyFilter !== 'Todos') filterParts.push(bodyFilter);
-    if (activeMaxPrice !== null) filterParts.push(`Até ${formatBRL(activeMaxPrice)}`);
-    if (searchQuery.trim()) filterParts.push(`Busca: ${searchQuery.trim()}`);
-    return filterParts.join(' · ') || undefined;
-  }, [bodyFilter, activeMaxPrice, searchQuery]);
-
   return (
     <div className="space-y-8 sm:space-y-12 lg:space-y-16 pb-10 lg:pb-20">
       {/* Section 1: Storefront Hero (2-column balanced split + full-width 4-column proof strip) */}
@@ -143,12 +128,18 @@ export function StorefrontView({
               </p>
 
               <h1 className="font-display text-2xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-white leading-[1.1] [text-wrap:balance]">
-                Precisa comprar um veículo e não tem onde financiar?
+                O maior portal de veículos de Paraíso e região
               </h1>
 
-              <p className="text-sm sm:text-base text-zinc-400 leading-relaxed max-w-xl">
-                Fale conosco, realizamos o seu financiamento para a aquisição do seu novo veículo. Atendemos com vendas, compras, consignação de carros particulares e refinanciamento pelos principais bancos.
-              </p>
+              <div className="relative mt-1 max-w-xl bg-blue-600 border border-blue-500/80 text-white rounded-2xl rounded-tl-sm px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_28px_rgba(37,99,235,0.28)]">
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-2 left-5 w-3.5 h-3.5 rotate-45 bg-blue-600 border-l border-t border-blue-500/80"
+                />
+                <p className="relative text-sm sm:text-base font-medium text-white leading-relaxed">
+                  Reunimos carros e motos de várias lojas parceiras e particulares tudo em um só lugar — rápido, prático e com financiamento facilitado. Tem um carro ou moto para vender? Anuncie aqui: distribuímos o seu anúncio para nossos parceiros e plataformas digitais para vender muito mais rápido.
+                </p>
+              </div>
 
               <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 pt-1">
                 <button
@@ -200,7 +191,15 @@ export function StorefrontView({
                 {publishedVehicles.length} veículos
               </p>
               <p className="text-xs text-zinc-400 mt-1">
-                Carros e motos direto de particulares
+                Vários carros e motos de lojas parceiras e particulares
+              </p>
+            </div>
+            <div>
+              <p className="font-mono tabular-nums text-2xl font-bold text-white">
+                Lojas e Particulares
+              </p>
+              <p className="text-xs text-zinc-400 mt-1">
+                Estoque variado reunindo lojas da região e proprietários diretos
               </p>
             </div>
             <div>
@@ -208,15 +207,7 @@ export function StorefrontView({
                 Até 60x
               </p>
               <p className="text-xs text-zinc-400 mt-1">
-                Financiamento nos principais bancos
-              </p>
-            </div>
-            <div>
-              <p className="font-mono tabular-nums text-2xl font-bold text-white">
-                100% Direto
-              </p>
-              <p className="text-xs text-zinc-400 mt-1">
-                Negociação transparente com proprietários
+                Financiamento nos 6 principais bancos do país
               </p>
             </div>
             <div>
@@ -228,6 +219,9 @@ export function StorefrontView({
               </p>
             </div>
           </div>
+
+          {/* Partner Banks Logo Showcase Strip */}
+          <PartnerBanksBanner onSimulateClick={() => onNavigate('financiamento')} />
         </div>
       </section>
 
@@ -240,7 +234,7 @@ export function StorefrontView({
                 Estoque selecionado
               </h2>
               <p className="text-sm text-zinc-400 mt-1">
-                Carros e motos particulares disponíveis para compra à vista, financiada ou troca sob avaliação.
+                Carros e motos de várias lojas parceiras e particulares disponíveis para compra à vista, financiada ou troca sob avaliação.
               </p>
             </div>
             {(activeMaxPrice !== null || searchQuery.trim() || bodyFilter !== 'Todos') && (
@@ -332,18 +326,6 @@ export function StorefrontView({
                     <option value="menor-km">Menor km</option>
                   </select>
                 </div>
-
-                {publishedVehicles.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setCatalogPreviewOpen(true)}
-                    title="Ver prévia do catálogo em PDF com fotos, descrições e botão WhatsApp antes de baixar"
-                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 min-h-[40px] sm:min-h-0 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    <Eye className="w-3.5 h-3.5 shrink-0" />
-                    Ver Catálogo
-                  </button>
-                )}
               </div>
             </div>
 
@@ -507,6 +489,15 @@ export function StorefrontView({
         )}
       </section>
 
+      {/* Section 2.5: VIP Alerts / Didn't Find Your Vehicle Banner */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <VipInlineBanner
+          profile={profile}
+          channel="lista_vip_vitrine"
+          onCreateLead={onCreateLead}
+        />
+      </section>
+
       {/* Section 3: Private Owner Consignment Bridge */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="bg-[#121215] border border-zinc-800 text-white rounded-xl p-6 sm:p-10 lg:p-12 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
@@ -533,17 +524,6 @@ export function StorefrontView({
           </div>
         </div>
       </section>
-      <CatalogPdfPreviewModal
-        isOpen={catalogPreviewOpen}
-        vehicles={catalogPreviewVehicles}
-        profile={profile}
-        filterLabel={catalogFilterLabel}
-        readOnly
-        defaultViewMode="single"
-        onEnsureVehiclePhotos={onEnsureVehiclePhotos}
-        onUpdateCatalogPhotos={onUpdateCatalogPhotos}
-        onClose={() => setCatalogPreviewOpen(false)}
-      />
     </div>
   );
 }

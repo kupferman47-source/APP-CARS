@@ -201,30 +201,33 @@ export function formatPlateWhatsapp(rawPhone?: string): string {
   return '66 99680 9480';
 }
 
+export const DEFAULT_PLATE_BRAND_HEADER = 'USADO FÁCIL';
+export const DEFAULT_PLATE_HANDLE = '@USADOFACILPSO';
+
 export interface QuadPoint {
   x: number;
   y: number;
 }
 
 function createBrandedPlateCanvas(
-  whatsappNumber = '66 99680 9480',
-  contactName = 'Daniel'
+  mainText = DEFAULT_PLATE_HANDLE,
+  headerText = DEFAULT_PLATE_BRAND_HEADER
 ): HTMLCanvasElement {
-  const plateW = 500;
-  const plateH = 200;
+  const plateW = 560;
+  const plateH = 210;
   const plateCanvas = document.createElement('canvas');
   plateCanvas.width = plateW;
   plateCanvas.height = plateH;
   const pctx = plateCanvas.getContext('2d');
   if (!pctx) return plateCanvas;
 
-  // Deep slate base
-  pctx.fillStyle = '#0F172A';
+  // Deep obsidian/slate base
+  pctx.fillStyle = '#0B1120';
   pctx.fillRect(0, 0, plateW, plateH);
 
-  // Emerald top accent bar (12% of plate height)
-  const barH = 24;
-  pctx.fillStyle = '#059669';
+  // Mercosul-inspired royal blue top accent bar
+  const barH = 26;
+  pctx.fillStyle = '#1D4ED8';
   pctx.fillRect(0, 0, plateW, barH);
 
   // Crisp silver showroom border
@@ -233,31 +236,31 @@ function createBrandedPlateCanvas(
   pctx.strokeRect(3, 3, plateW - 6, plateH - 6);
 
   const centerX = plateW / 2;
-  const maxTextW = plateW * 0.86;
+  const maxTextW = plateW * 0.9;
   pctx.textAlign = 'center';
   pctx.textBaseline = 'middle';
 
-  // Line 1: "Daniel" centered
-  let nameSize = 54;
-  pctx.font = `700 ${nameSize}px "Plus Jakarta Sans", "Inter", system-ui, sans-serif`;
-  const measuredName = pctx.measureText(contactName).width;
-  if (measuredName > maxTextW && measuredName > 0) {
-    nameSize = Math.max(24, Math.floor(nameSize * (maxTextW / measuredName)));
-    pctx.font = `700 ${nameSize}px "Plus Jakarta Sans", "Inter", system-ui, sans-serif`;
+  // Line 1: Brand header ("USADO FÁCIL") centered
+  let headerSize = 42;
+  pctx.font = `800 ${headerSize}px "Plus Jakarta Sans", "Inter", system-ui, sans-serif`;
+  const measuredHeader = pctx.measureText(headerText).width;
+  if (measuredHeader > maxTextW && measuredHeader > 0) {
+    headerSize = Math.max(22, Math.floor(headerSize * (maxTextW / measuredHeader)));
+    pctx.font = `800 ${headerSize}px "Plus Jakarta Sans", "Inter", system-ui, sans-serif`;
   }
-  pctx.fillStyle = '#34D399';
-  pctx.fillText(contactName, centerX, 74, maxTextW);
+  pctx.fillStyle = '#60A5FA';
+  pctx.fillText(headerText, centerX, 78, maxTextW);
 
-  // Line 2: "66 99680 9480" centered directly below
-  let numSize = 54;
-  pctx.font = `700 ${numSize}px "Plus Jakarta Sans", "Inter", system-ui, sans-serif`;
-  const measuredNum = pctx.measureText(whatsappNumber).width;
-  if (measuredNum > maxTextW && measuredNum > 0) {
-    numSize = Math.max(24, Math.floor(numSize * (maxTextW / measuredNum)));
-    pctx.font = `700 ${numSize}px "Plus Jakarta Sans", "Inter", system-ui, sans-serif`;
+  // Line 2: "@USADOFACILPSO" bold pure white centered directly below
+  let mainSize = 56;
+  pctx.font = `800 ${mainSize}px "Plus Jakarta Sans", "Inter", system-ui, sans-serif`;
+  const measuredMain = pctx.measureText(mainText).width;
+  if (measuredMain > maxTextW && measuredMain > 0) {
+    mainSize = Math.max(24, Math.floor(mainSize * (maxTextW / measuredMain)));
+    pctx.font = `800 ${mainSize}px "Plus Jakarta Sans", "Inter", system-ui, sans-serif`;
   }
   pctx.fillStyle = '#FFFFFF';
-  pctx.fillText(whatsappNumber, centerX, 144, maxTextW);
+  pctx.fillText(mainText, centerX, 148, maxTextW);
 
   return plateCanvas;
 }
@@ -269,8 +272,8 @@ function createBrandedPlateCanvas(
 export function drawPerspectivePlateStamp(
   ctx: CanvasRenderingContext2D,
   quad: [QuadPoint, QuadPoint, QuadPoint, QuadPoint],
-  whatsappNumber = '66 99680 9480',
-  contactName = 'Daniel'
+  mainText = DEFAULT_PLATE_HANDLE,
+  headerText = DEFAULT_PLATE_BRAND_HEADER
 ): boolean {
   const [p0, p1, p2, p3] = quad;
   const canvasW = ctx.canvas.width;
@@ -320,7 +323,7 @@ export function drawPerspectivePlateStamp(
   const boxH = maxY - minY + 1;
   if (boxW < 4 || boxH < 4) return false;
 
-  const plateCanvas = createBrandedPlateCanvas(whatsappNumber, contactName);
+  const plateCanvas = createBrandedPlateCanvas(mainText, headerText);
   const srcW = plateCanvas.width;
   const srcH = plateCanvas.height;
   const pctx = plateCanvas.getContext('2d');
@@ -404,7 +407,7 @@ export function drawPerspectivePlateStamp(
 }
 
 /**
- * Draws the branded dark showroom plate cover with the broker's contact name centered above the phone number.
+ * Draws the branded dark showroom plate cover with the brand header centered above the handle.
  */
 export function drawBrandedPlateStamp(
   ctx: CanvasRenderingContext2D,
@@ -412,8 +415,8 @@ export function drawBrandedPlateStamp(
   ry: number,
   rw: number,
   rh: number,
-  whatsappNumber = '66 99680 9480',
-  contactName = 'Daniel'
+  mainText = DEFAULT_PLATE_HANDLE,
+  headerText = DEFAULT_PLATE_BRAND_HEADER
 ): void {
   // Never allow a giant 1:1 square stamp when only a bounding box is available
   let targetY = ry;
@@ -431,8 +434,8 @@ export function drawBrandedPlateStamp(
       { x: rx + rw, y: targetY + targetH },
       { x: rx, y: targetY + targetH },
     ],
-    whatsappNumber,
-    contactName
+    mainText,
+    headerText
   );
   if (drawn) return;
 
@@ -440,7 +443,7 @@ export function drawBrandedPlateStamp(
   ctx.beginPath();
   ctx.rect(rx, targetY, rw, targetH);
   ctx.clip();
-  const plateCanvas = createBrandedPlateCanvas(whatsappNumber, contactName);
+  const plateCanvas = createBrandedPlateCanvas(mainText, headerText);
   ctx.drawImage(plateCanvas, rx, targetY, rw, targetH);
   ctx.restore();
 }
@@ -479,13 +482,13 @@ function blurImageRect(
 }
 
 /**
- * Applies blur to detected external contacts/background cars and a 3D perspective-fitted plate cover with Daniel + phone to the main vehicle's plates.
+ * Applies blur to detected external contacts/background cars and a 3D perspective-fitted plate cover with USADO FÁCIL + @USADOFACILPSO to the main vehicle's plates.
  */
 export async function applyPrivacyMasksToImage(
   sourceUrl: string,
   regions: ProtectedRegion[],
-  plateWhatsappNumber = '66 99680 9480',
-  plateContactName = 'Daniel'
+  plateMainText = DEFAULT_PLATE_HANDLE,
+  plateHeaderText = DEFAULT_PLATE_BRAND_HEADER
 ): Promise<string> {
   if (regions.length === 0) return sourceUrl;
 
@@ -584,14 +587,14 @@ export async function applyPrivacyMasksToImage(
             const ok = drawPerspectivePlateStamp(
               ctx,
               paddedQuad,
-              plateWhatsappNumber,
-              plateContactName
+              plateMainText,
+              plateHeaderText
             );
             if (!ok) {
-              drawBrandedPlateStamp(ctx, rx, ry, rw, rh, plateWhatsappNumber, plateContactName);
+              drawBrandedPlateStamp(ctx, rx, ry, rw, rh, plateMainText, plateHeaderText);
             }
           } else {
-            drawBrandedPlateStamp(ctx, rx, ry, rw, rh, plateWhatsappNumber, plateContactName);
+            drawBrandedPlateStamp(ctx, rx, ry, rw, rh, plateMainText, plateHeaderText);
           }
         } else {
           // Blur external signs/contacts and background parked cars' plates
@@ -607,8 +610,8 @@ export async function applyPrivacyMasksToImage(
 
 export async function autoProtectUploadedPhoto(
   originalDataUrl: string,
-  brokerWhatsappRaw?: string,
-  plateContactName = 'Daniel'
+  plateMainText = DEFAULT_PLATE_HANDLE,
+  plateHeaderText = DEFAULT_PLATE_BRAND_HEADER
 ): Promise<AutoProtectionResult> {
   const { regions, error } = await detectSensitivePhotoRegions(originalDataUrl);
   if (error || regions.length === 0) {
@@ -622,12 +625,12 @@ export async function autoProtectUploadedPhoto(
   }
 
   try {
-    const formattedPhone = formatPlateWhatsapp(brokerWhatsappRaw);
+    const resolvedMain = plateMainText?.trim() || DEFAULT_PLATE_HANDLE;
     const publicDataUrl = await applyPrivacyMasksToImage(
       originalDataUrl,
       regions,
-      formattedPhone,
-      plateContactName
+      resolvedMain,
+      plateHeaderText
     );
     const contactCount = regions.filter((r) => r.type === 'contact').length;
     const plateCount = regions.filter((r) => r.type === 'plate').length;
@@ -667,8 +670,8 @@ export function isLikelyInteriorPhotoLabel(label?: string): boolean {
 
 export async function autoProtectPhotosBatch(
   items: Array<{ sourceUrl: string; label?: string }>,
-  brokerWhatsappRaw?: string,
-  plateContactName = 'Daniel'
+  plateMainText = DEFAULT_PLATE_HANDLE,
+  plateHeaderText = DEFAULT_PLATE_BRAND_HEADER
 ): Promise<{
   results: AutoProtectionResult[];
   rateLimited?: boolean;
@@ -696,7 +699,7 @@ export async function autoProtectPhotosBatch(
     targetIndices.map((idx) => items[idx].sourceUrl)
   );
 
-  const formattedPhone = formatPlateWhatsapp(brokerWhatsappRaw);
+  const resolvedMain = plateMainText?.trim() || DEFAULT_PLATE_HANDLE;
 
   for (let i = 0; i < targetIndices.length; i++) {
     const origIdx = targetIndices[i];
@@ -707,8 +710,8 @@ export async function autoProtectPhotosBatch(
       const publicDataUrl = await applyPrivacyMasksToImage(
         items[origIdx].sourceUrl,
         regions,
-        formattedPhone,
-        plateContactName
+        resolvedMain,
+        plateHeaderText
       );
       results[origIdx] = {
         publicDataUrl,

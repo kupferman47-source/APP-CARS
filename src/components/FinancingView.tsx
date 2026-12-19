@@ -8,7 +8,7 @@ import type {
   IncomeProfile,
   Vehicle,
 } from '../types';
-import { PARTNER_BANKS_LIST } from '../data/initialData';
+import { PartnerBanksBanner } from './PartnerBanksBanner';
 import {
   buildWhatsAppHref,
   calculateListingPrice,
@@ -62,7 +62,7 @@ export function FinancingView({
 
   const [months, setMonths] = useState(48);
   const [hasCnh, setHasCnh] = useState(true);
-  const [incomeProfile, setIncomeProfile] = useState<IncomeProfile>('CLT');
+  const [incomeProfile, setIncomeProfile] = useState<IncomeProfile | ''>('');
 
   // Required real simulation fields
   const [buyerName, setBuyerName] = useState('');
@@ -74,11 +74,18 @@ export function FinancingView({
   const [tradeInValue, setTradeInValue] = useState('');
   const [notes, setNotes] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [invalidField, setInvalidField] = useState<
+    'name' | 'phone' | 'income' | 'cpf' | 'dob' | 'tradeIn' | null
+  >(null);
   const [submitted, setSubmitted] = useState(false);
   const [contactSaved, setContactSaved] = useState(false);
   const capturedSignatureRef = useRef<string | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const phoneInputRef = useRef<HTMLInputElement | null>(null);
+  const incomeSelectRef = useRef<HTMLSelectElement | null>(null);
+  const cpfInputRef = useRef<HTMLInputElement | null>(null);
+  const dobInputRef = useRef<HTMLInputElement | null>(null);
+  const tradeInInputRef = useRef<HTMLInputElement | null>(null);
 
   const selectedVehicle =
     publishedVehicles.find((v) => v.id === selectedVehicleId) ?? null;
@@ -147,29 +154,76 @@ export function FinancingView({
 - Telefone: ${buyerPhone}
 - CNH: ${hasCnh ? 'Sim' : 'Não'} | Renda: ${incomeProfile}${hasTradeIn ? `\n- Veículo para dar de entrada: ${tradeInSummaryText}` : ''}`;
 
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!buyerName.trim()) {
+  const validateSimulationFields = (): IncomeProfile | null => {
+    const cleanName = buyerName.trim();
+    const phoneDigits = buyerPhone.replace(/\D/g, '');
+    const cpfDigits = buyerCpf.replace(/\D/g, '');
+    const dobDigits = buyerBirthDate.replace(/\D/g, '');
+
+    if (cleanName.length < 2) {
       setFormError('Digite seu nome completo conforme o documento.');
-      return;
+      setInvalidField('name');
+      nameInputRef.current?.focus();
+      nameInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return null;
     }
-    if (buyerCpf.replace(/\D/g, '').length < 11) {
+    if (cpfDigits.length < 11) {
       setFormError('Digite os 11 números do seu CPF.');
-      return;
+      setInvalidField('cpf');
+      cpfInputRef.current?.focus();
+      cpfInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return null;
     }
-    if (buyerBirthDate.replace(/\D/g, '').length < 8) {
-      setFormError('Digite sua data de nascimento completa (dia/mês/ano).');
-      return;
+    if (dobDigits.length < 8) {
+      setFormError('Digite sua data de nascimento completa (DD/MM/AAAA).');
+      setInvalidField('dob');
+      dobInputRef.current?.focus();
+      dobInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return null;
     }
-    if (buyerPhone.replace(/\D/g, '').length < 10) {
+    const day = Number(dobDigits.slice(0, 2));
+    const month = Number(dobDigits.slice(2, 4));
+    const year = Number(dobDigits.slice(4, 8));
+    if (day < 1 || day > 31 || month < 1 || month > 12 || year < 1900 || year > new Date().getFullYear()) {
+      setFormError('Informe uma data de nascimento válida (DD/MM/AAAA).');
+      setInvalidField('dob');
+      dobInputRef.current?.focus();
+      dobInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return null;
+    }
+    if (phoneDigits.length < 10) {
       setFormError('Digite seu WhatsApp com DDD para enviarmos o resultado.');
-      return;
+      setInvalidField('phone');
+      phoneInputRef.current?.focus();
+      phoneInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return null;
+    }
+    if (!incomeProfile) {
+      setFormError('Selecione seu perfil de renda (CLT, Autônomo, Empresário ou Aposentado).');
+      setInvalidField('income');
+      incomeSelectRef.current?.focus();
+      incomeSelectRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return null;
     }
     if (!isRefinancing && hasTradeIn && parsedTradeInValue <= 0) {
-      setFormError(`Informe o valor estimado ${tradeInKind === 'Moto' ? 'da sua moto' : 'do seu carro'} para dar de entrada.`);
-      return;
+      setFormError(
+        `Informe o valor estimado ${tradeInKind === 'Moto' ? 'da sua moto' : 'do seu carro'} para dar de entrada.`
+      );
+      setInvalidField('tradeIn');
+      tradeInInputRef.current?.focus();
+      tradeInInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return null;
     }
+
     setFormError(null);
+    setInvalidField(null);
+    return incomeProfile;
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const validIncome = validateSimulationFields();
+    if (!validIncome) return;
 
     const tradeInNotePrefix =
       !isRefinancing && hasTradeIn ? `Entrada com ${tradeInSummaryText}. ` : '';
@@ -190,7 +244,7 @@ export function FinancingView({
       financedAmount,
       months,
       hasCnh,
-      incomeProfile,
+      incomeProfile: validIncome,
       hasTradeIn: isRefinancing ? false : hasTradeIn,
       tradeInKind: !isRefinancing && hasTradeIn ? tradeInKind : undefined,
       tradeInValue:
@@ -209,33 +263,22 @@ export function FinancingView({
   };
 
   const handleWhatsAppClick = (e: MouseEvent<HTMLAnchorElement>) => {
-    const cleanName = buyerName.trim();
-    const phoneDigits = buyerPhone.replace(/\D/g, '');
-    if (cleanName.length < 2) {
+    const validIncome = validateSimulationFields();
+    if (!validIncome) {
       e.preventDefault();
-      setFormError('Digite seu nome completo e seu WhatsApp acima para enviar a simulação.');
-      nameInputRef.current?.focus();
-      nameInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
-    if (phoneDigits.length < 10) {
-      e.preventDefault();
-      setFormError('Digite seu número de WhatsApp com DDD acima para enviar a simulação.');
-      phoneInputRef.current?.focus();
-      phoneInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return;
-    }
-    setFormError(null);
 
+    const phoneDigits = buyerPhone.replace(/\D/g, '');
     const sig = `${vehicleTitle}:${phoneDigits}`;
     if (!capturedSignatureRef.current || !capturedSignatureRef.current.startsWith(sig)) {
       capturedSignatureRef.current = `${sig}:wa`;
       const tradeInNotePrefix =
         !isRefinancing && hasTradeIn ? `Entrada com ${tradeInSummaryText}. ` : '';
       onCreateLead({
-        name: cleanName,
-        cpf: buyerCpf.trim() || 'Não informado',
-        birthDate: buyerBirthDate.trim() || 'Não informada',
+        name: buyerName.trim(),
+        cpf: buyerCpf.trim(),
+        birthDate: buyerBirthDate.trim(),
         phone: buyerPhone.trim(),
         operationType,
         vehicleId: isRefinancing ? null : selectedVehicle?.id ?? null,
@@ -245,7 +288,7 @@ export function FinancingView({
         financedAmount,
         months,
         hasCnh,
-        incomeProfile,
+        incomeProfile: validIncome,
         hasTradeIn: isRefinancing ? false : hasTradeIn,
         tradeInKind: !isRefinancing && hasTradeIn ? tradeInKind : undefined,
         tradeInValue:
@@ -269,26 +312,12 @@ export function FinancingView({
           Simule seu financiamento ou refinanciamento em 2 passos
         </h1>
         <p className="text-sm sm:text-base text-zinc-400 leading-relaxed">
-          Não mostramos parcelas inventadas: a parcela real depende do seu CPF. Escolha os valores no Passo 1 e informe seus 4 dados no Passo 2 que simulamos nos bancos e enviamos o valor certinho no seu WhatsApp.
+          Não mostramos parcelas inventadas: a parcela real depende do seu CPF. Escolha os valores no Passo 1 e preencha seus dados obrigatórios no Passo 2 que simulamos nos bancos e enviamos o valor certinho no seu WhatsApp.
         </p>
-
-        {/* Partner Banks Trust Strip (Clean unboxed typography, zero pills) */}
-        <div className="pt-4 border-t border-zinc-800 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-          <span className="text-zinc-400 font-medium">Bancos consultados:</span>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold text-zinc-100">
-            {PARTNER_BANKS_LIST.map((bank, idx) => (
-              <span key={bank} className="inline-flex items-center gap-3">
-                <span>{bank}</span>
-                {idx < PARTNER_BANKS_LIST.length - 1 && (
-                  <span aria-hidden="true" className="text-slate-300 font-normal">
-                    ·
-                  </span>
-                )}
-              </span>
-            ))}
-          </div>
-        </div>
       </div>
+
+      {/* Partner Banks Logos Strip */}
+      <PartnerBanksBanner compact />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
         {/* Left: Operation & Vehicle Parameters */}
@@ -561,14 +590,26 @@ export function FinancingView({
             </div>
           </div>
 
-          <div>
-            <p className="text-xs font-medium text-zinc-400 mb-2">Como você trabalha hoje?</p>
+          <div
+            className={
+              invalidField === 'income'
+                ? 'p-3 -m-3 rounded-xl border border-red-500/80 bg-red-950/20'
+                : ''
+            }
+          >
+            <p className="text-xs font-medium text-zinc-300 mb-2">
+              Como você trabalha hoje? <span className="text-red-400">*</span>
+            </p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {INCOME_OPTIONS.map((option) => (
                 <button
                   key={option}
                   type="button"
-                  onClick={() => setIncomeProfile(option)}
+                  onClick={() => {
+                    setIncomeProfile(option);
+                    if (formError) setFormError(null);
+                    if (invalidField === 'income') setInvalidField(null);
+                  }}
                   className={`min-h-[44px] px-3 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
                     incomeProfile === option
                       ? 'bg-blue-600 text-white border-blue-500'
@@ -667,9 +708,11 @@ export function FinancingView({
                     setBuyerCpf('');
                     setBuyerBirthDate('');
                     setBuyerPhone('');
+                    setIncomeProfile('');
                     setHasTradeIn(false);
                     setTradeInValue('');
                     setNotes('');
+                    setInvalidField(null);
                   }}
                   className="w-full py-2.5 px-4 text-sm font-semibold text-zinc-300 bg-[#121215] border border-zinc-700 hover:bg-zinc-900/80 rounded-lg transition-colors cursor-pointer"
                 >
@@ -681,81 +724,95 @@ export function FinancingView({
             <form onSubmit={handleSubmit} noValidate className="space-y-4">
               <div>
                 <p className="text-xs font-semibold text-blue-400">
-                  Passo 2 de 2 · Seus dados
+                  Passo 2 de 2 · Seus dados obrigatórios
                 </p>
                 <h2 className="font-display text-xl font-bold text-white mt-1">
-                  Informe seus 4 dados para simular
+                  Informe seus dados para simular
                 </h2>
                 <p className="text-xs text-zinc-400 mt-1">
-                  Usamos estes dados apenas para consultar sua aprovação nos bancos e te mandar o valor certinho no WhatsApp.
+                  Todos os campos marcados com <span className="text-red-400 font-semibold">*</span> (incluindo perfil de renda CLT/Autônomo) são obrigatórios para consultarmos sua aprovação nos bancos.
                 </p>
               </div>
 
               <div>
                 <label htmlFor="f-name" className="block text-xs font-semibold text-zinc-200 mb-1">
-                  1. Nome completo *
+                  1. Nome completo <span className="text-red-400">*</span>
                 </label>
                 <input
                   id="f-name"
                   ref={nameInputRef}
                   type="text"
                   required
+                  aria-invalid={invalidField === 'name'}
                   value={buyerName}
                   onChange={(e) => {
                     setBuyerName(e.target.value);
                     if (formError) setFormError(null);
+                    if (invalidField === 'name') setInvalidField(null);
                   }}
                   placeholder="Nome completo conforme documento"
-                  className="w-full px-3 py-2.5 text-sm border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                  className={`w-full px-3 py-2.5 text-sm bg-zinc-900 text-white placeholder:text-zinc-500 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 ${
+                    invalidField === 'name' ? 'border-red-500 ring-1 ring-red-500/40' : 'border-zinc-700'
+                  }`}
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="f-cpf" className="block text-xs font-semibold text-zinc-200 mb-1">
-                    2. CPF *
+                    2. CPF <span className="text-red-400">*</span>
                   </label>
                   <input
                     id="f-cpf"
+                    ref={cpfInputRef}
                     type="text"
                     inputMode="numeric"
                     required
+                    aria-invalid={invalidField === 'cpf'}
                     minLength={14}
                     maxLength={14}
                     value={buyerCpf}
                     onChange={(e) => {
                       setBuyerCpf(formatCPFInput(e.target.value));
                       if (formError) setFormError(null);
+                      if (invalidField === 'cpf') setInvalidField(null);
                     }}
                     placeholder="000.000.000-00"
-                    className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                    className={`w-full px-3 py-2.5 text-sm font-mono tabular-nums bg-zinc-900 text-white placeholder:text-zinc-500 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 ${
+                      invalidField === 'cpf' ? 'border-red-500 ring-1 ring-red-500/40' : 'border-zinc-700'
+                    }`}
                   />
                 </div>
                 <div>
                   <label htmlFor="f-dob" className="block text-xs font-semibold text-zinc-200 mb-1">
-                    3. Data de nascimento *
+                    3. Data de nascimento <span className="text-red-400">*</span>
                   </label>
                   <input
                     id="f-dob"
+                    ref={dobInputRef}
                     type="text"
                     inputMode="numeric"
                     required
+                    aria-invalid={invalidField === 'dob'}
                     minLength={10}
                     maxLength={10}
                     value={buyerBirthDate}
                     onChange={(e) => {
                       setBuyerBirthDate(formatDateInput(e.target.value));
                       if (formError) setFormError(null);
+                      if (invalidField === 'dob') setInvalidField(null);
                     }}
                     placeholder="DD/MM/AAAA"
-                    className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                    className={`w-full px-3 py-2.5 text-sm font-mono tabular-nums bg-zinc-900 text-white placeholder:text-zinc-500 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 ${
+                      invalidField === 'dob' ? 'border-red-500 ring-1 ring-red-500/40' : 'border-zinc-700'
+                    }`}
                   />
                 </div>
               </div>
 
               <div>
                 <label htmlFor="f-phone" className="block text-xs font-semibold text-zinc-200 mb-1">
-                  4. Telefone / WhatsApp (com DDD) *
+                  4. Telefone / WhatsApp (com DDD) <span className="text-red-400">*</span>
                 </label>
                 <input
                   id="f-phone"
@@ -763,19 +820,55 @@ export function FinancingView({
                   type="tel"
                   inputMode="tel"
                   required
+                  aria-invalid={invalidField === 'phone'}
                   value={buyerPhone}
                   onChange={(e) => {
                     setBuyerPhone(formatPhoneInput(e.target.value));
                     if (formError) setFormError(null);
+                    if (invalidField === 'phone') setInvalidField(null);
                   }}
                   placeholder="(63) 99999-0000"
-                  className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                  className={`w-full px-3 py-2.5 text-sm font-mono tabular-nums bg-zinc-900 text-white placeholder:text-zinc-500 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 ${
+                    invalidField === 'phone' ? 'border-red-500 ring-1 ring-red-500/40' : 'border-zinc-700'
+                  }`}
                 />
               </div>
 
               <div>
+                <label htmlFor="f-income" className="block text-xs font-semibold text-zinc-200 mb-1">
+                  5. Perfil de renda (CLT / Autônomo) <span className="text-red-400">*</span>
+                </label>
+                <select
+                  id="f-income"
+                  ref={incomeSelectRef}
+                  required
+                  aria-invalid={invalidField === 'income'}
+                  value={incomeProfile}
+                  onChange={(e) => {
+                    setIncomeProfile(e.target.value as IncomeProfile);
+                    if (formError) setFormError(null);
+                    if (invalidField === 'income') setInvalidField(null);
+                  }}
+                  className={`w-full px-3 py-2.5 text-sm bg-zinc-900 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 ${
+                    incomeProfile ? 'text-white' : 'text-zinc-400'
+                  } ${
+                    invalidField === 'income' ? 'border-red-500 ring-1 ring-red-500/40' : 'border-zinc-700'
+                  }`}
+                >
+                  <option value="" disabled>
+                    Selecione (obrigatório)...
+                  </option>
+                  {INCOME_OPTIONS.map((option) => (
+                    <option key={option} value={option} className="text-white bg-zinc-900">
+                      {option === 'CLT' ? 'CLT (Carteira assinada)' : option}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
                 <label htmlFor="f-notes" className="block text-xs font-medium text-zinc-300 mb-1">
-                  Algum recado? <span className="text-slate-400 font-normal">(opcional)</span>
+                  Algum recado? <span className="text-zinc-500 font-normal">(opcional)</span>
                 </label>
                 <textarea
                   id="f-notes"
@@ -783,7 +876,7 @@ export function FinancingView({
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Ex.: Tenho moto para dar na entrada, prefiro falar depois das 18h..."
-                  className="w-full px-3 py-2 text-sm border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                  className="w-full px-3 py-2 text-sm bg-zinc-900 text-white placeholder:text-zinc-500 border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
@@ -857,6 +950,7 @@ export function FinancingView({
                           </span>
                           <input
                             id="f-trade-value"
+                            ref={tradeInInputRef}
                             type="number"
                             inputMode="numeric"
                             min={1000}
@@ -865,9 +959,12 @@ export function FinancingView({
                             onChange={(e) => {
                               setTradeInValue(e.target.value);
                               if (formError) setFormError(null);
+                              if (invalidField === 'tradeIn') setInvalidField(null);
                             }}
                             placeholder={tradeInKind === 'Moto' ? 'Ex.: 15000' : 'Ex.: 35000'}
-                            className="w-full pl-9 pr-3 py-2 text-sm font-mono tabular-nums font-semibold bg-[#121215] border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-700"
+                            className={`w-full pl-9 pr-3 py-2 text-sm font-mono tabular-nums font-semibold bg-zinc-900 text-white placeholder:text-zinc-500 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 ${
+                              invalidField === 'tradeIn' ? 'border-red-500 ring-1 ring-red-500/40' : 'border-zinc-700'
+                            }`}
                           />
                         </div>
                       </div>

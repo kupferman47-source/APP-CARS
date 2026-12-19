@@ -155,9 +155,7 @@ export function PhotoAngleUploader({
         compressedPairs.map((item) => ({
           sourceUrl: item.dataUrl,
           label: slots.find((s) => s.id === item.slotId)?.label,
-        })),
-        brokerWhatsapp,
-        'Daniel'
+        }))
       );
       compressedPairs.forEach((current, idx) => {
         const res = batch.results[idx];

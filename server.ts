@@ -563,8 +563,9 @@ async function startServer() {
      * Left (tl -> bl) and right (tr -> br) edges stay nearly vertical.
      * Brazilian car plate shape is ALWAYS a wide low rectangle (~2.3x to 3x wider than tall), NEVER a square!
      * IMPORTANT: If the plate already has an oversized square blur patch over it, DO NOT trace the blur square — place the tight rectangular plate inside the actual bumper/trunk license plate slot (never overlapping headlights, tail lights, or upper grille).
-   - EXCEPTION: Do NOT mark a dark plate cover that ALREADY clearly reads "Daniel".
-2. type="contact": ANY external phone/WhatsApp number, dealership banner/phone, "VENDE-SE" sign, email, URL, or @handle (ignore any dark plate cover that reads "Daniel").
+   - IMPORTANT: If the plate currently has an old dark cover reading "Daniel" or a phone number (e.g. "66 99680 9480"), DO mark it as type="plate" with isMainVehicle=true and exact 3D corners so it gets replaced with "@USADOFACILPSO".
+   - EXCEPTION: Do NOT mark a dark plate cover that ALREADY clearly reads "@USADOFACILPSO".
+2. type="contact": ANY external phone/WhatsApp number, dealership banner/phone, "VENDE-SE" sign, email, URL, or @handle (ignore any dark plate cover that reads "@USADOFACILPSO" or "USADO FÁCIL").
 Exclude odometer/km numbers and factory car badges. Return empty array if none.`;
 
       const rawText = await generateVisionJson(
@@ -662,8 +663,9 @@ For EACH photo index that contains a license plate or external contact, return t
      * Left (tl -> bl) and right (tr -> br) edges stay nearly vertical.
      * Brazilian car plate shape is ALWAYS a wide low rectangle (~2.3x to 3x wider than tall), NEVER a square!
      * IMPORTANT: If the plate already has an oversized square blur patch over it, DO NOT trace the blur square — place the tight rectangular plate inside the actual bumper/trunk license plate slot (never overlapping headlights, tail lights, or upper grille).
-   - EXCEPTION: Do NOT mark a dark plate cover that ALREADY clearly reads "Daniel".
-2. type="contact": ANY external phone/WhatsApp number, dealership banner/phone, "VENDE-SE" sign, email, URL, or @handle (ignore any dark plate cover that reads "Daniel").
+   - IMPORTANT: If the plate currently has an old dark cover reading "Daniel" or a phone number (e.g. "66 99680 9480"), DO mark it as type="plate" with isMainVehicle=true and exact 3D corners so it gets replaced with "@USADOFACILPSO".
+   - EXCEPTION: Do NOT mark a dark plate cover that ALREADY clearly reads "@USADOFACILPSO".
+2. type="contact": ANY external phone/WhatsApp number, dealership banner/phone, "VENDE-SE" sign, email, URL, or @handle (ignore any dark plate cover that reads "@USADOFACILPSO" or "USADO FÁCIL").
 Exclude odometer/km numbers, interior photos without plates, and factory car badges.`,
       });
 

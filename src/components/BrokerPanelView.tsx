@@ -93,6 +93,7 @@ import {
   FIRESTORE_PRICING_URL,
   FIRESTORE_UPGRADE_URL,
   isFirestoreQuotaBlocked,
+  saveSingleVehicleToCloud,
   saveVehiclesToCloudBatch,
   subscribeQuotaBlocked,
 } from '../utils/firebaseSync';
@@ -282,6 +283,7 @@ export function BrokerPanelView({
   const [confirmDeletePhotoKey, setConfirmDeletePhotoKey] = useState<string | null>(null);
   const [copiedCardVehicleId, setCopiedCardVehicleId] = useState<string | null>(null);
   const [confirmDeleteVehicleId, setConfirmDeleteVehicleId] = useState<string | null>(null);
+  const [syncingRowVehicleId, setSyncingRowVehicleId] = useState<string | null>(null);
 
   // Fast broker vehicle creation form
   const [newBrand, setNewBrand] = useState('');
@@ -479,6 +481,21 @@ export function BrokerPanelView({
           : [];
     return list.find((p) => p.slotId === plateEditorTarget.slotId) ?? null;
   }, [plateEditorVehicle, plateEditorTarget]);
+
+  const isStampablePhotoSrc = (src: unknown): src is string =>
+    typeof src === 'string' &&
+    (src.startsWith('data:image/') || src.startsWith('/assets/'));
+
+  const vehiclesWithPhotos = useMemo(() => {
+    return vehicles.filter((v) => {
+      if (Array.isArray(v.photos) && v.photos.length > 0) {
+        return v.photos.some(
+          (p) => isStampablePhotoSrc(p?.originalDataUrl) || isStampablePhotoSrc(p?.dataUrl)
+        );
+      }
+      return isStampablePhotoSrc(v.imageUrl);
+    });
+  }, [vehicles]);
 
   const customDataVehicles = useMemo(() => {
     return vehicles.filter((v) => {
@@ -1110,15 +1127,15 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
   };
 
   const shrinkBackupImageForMobile = (dataUrl: string): Promise<string> => {
-    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/') || dataUrl.length <= 115_000) {
+    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/') || dataUrl.length <= 320_000) {
       return Promise.resolve(dataUrl);
     }
     return new Promise((resolve) => {
       const img = new Image();
       img.onload = () => {
-        const natW = img.naturalWidth || img.width || 920;
-        const natH = img.naturalHeight || img.height || 690;
-        const scale = Math.min(1, 920 / Math.max(natW, natH));
+        const natW = img.naturalWidth || img.width || 1440;
+        const natH = img.naturalHeight || img.height || 1080;
+        const scale = Math.min(1, 1440 / Math.max(natW, natH));
         const w = Math.max(1, Math.round(natW * scale));
         const h = Math.max(1, Math.round(natH * scale));
         const canvas = document.createElement('canvas');
@@ -1129,8 +1146,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           resolve(dataUrl);
           return;
         }
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.72));
+        const webpOut = canvas.toDataURL('image/webp', 0.88);
+        resolve(webpOut.startsWith('data:image/webp') ? webpOut : canvas.toDataURL('image/jpeg', 0.86));
       };
       img.onerror = () => resolve(dataUrl);
       img.src = dataUrl;
@@ -1274,10 +1294,45 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
     }
   };
 
-  const handleBatchStampImportedPlates = async (onlyUnstamped = true) => {
-    const targets = onlyUnstamped && vehiclesNeedingPlateStamp.length > 0
-      ? vehiclesNeedingPlateStamp
-      : customDataVehicles;
+  const handleSyncSingleVehicleToCloud = async (vehicle: Vehicle) => {
+    if (syncingRowVehicleId || isSyncingCloud) return;
+    setSyncingRowVehicleId(vehicle.id);
+    setImportNotice(null);
+    const title = `${vehicle.brand} ${vehicle.model} ${vehicle.year}`.trim();
+    try {
+      const res = await saveSingleVehicleToCloud(vehicle, { ignoreQuotaBlock: true });
+      if (res.quotaExceeded) {
+        setCloudQuotaBlocked(true);
+        setImportNotice({
+          tone: 'info',
+          message: `Cota diária gratuita do Firebase atingida ao enviar ${title}. Ela reinicia automaticamente à meia-noite (horário do Pacífico).`,
+        });
+      } else {
+        setCloudQuotaBlocked(false);
+        const photoCount = Math.min(10, getVehiclePhotosList(vehicle).length);
+        setImportNotice({
+          tone: 'success',
+          message: `✓ ${title}: ${photoCount} foto(s) enviada(s) para o site (5 principais em HD + demais otimizadas)!`,
+        });
+      }
+    } catch (err) {
+      setImportNotice({
+        tone: 'error',
+        message:
+          err instanceof Error
+            ? `Erro ao enviar ${title} em HD: ${err.message}`
+            : `Não foi possível enviar ${title} em HD agora.`,
+      });
+    } finally {
+      setSyncingRowVehicleId(null);
+    }
+  };
+
+  const handleBatchStampImportedPlates = async (onlyUnstamped = false) => {
+    const targets =
+      onlyUnstamped && vehiclesNeedingPlateStamp.length > 0
+        ? vehiclesNeedingPlateStamp
+        : vehiclesWithPhotos;
     if (targets.length === 0 || isBatchStampingPlates) return;
 
     setIsBatchStampingPlates(true);
@@ -1288,9 +1343,20 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
     try {
       for (let vIdx = 0; vIdx < targets.length; vIdx++) {
-        const v = targets[vIdx];
+        let v = targets[vIdx];
         const title = `${v.brand} ${v.model} ${v.year}`.trim();
         setBatchStampProgress({ done: vIdx, total: targets.length, currentTitle: title });
+
+        if (
+          onEnsureVehiclePhotos &&
+          !v.cloudGalleryLoaded &&
+          (v.hasCloudGallery || (v.photos?.length ?? 0) <= 1)
+        ) {
+          const hydrated = await onEnsureVehiclePhotos(v.id);
+          if (hydrated && typeof hydrated === 'object' && 'id' in hydrated) {
+            v = hydrated as Vehicle;
+          }
+        }
 
         const basePhotos: VehiclePhoto[] =
           v.photos && v.photos.length > 0
@@ -1304,7 +1370,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
         const dataIndices: number[] = [];
         basePhotos.forEach((p, idx) => {
           const src = p?.originalDataUrl || p?.dataUrl;
-          if (typeof src === 'string' && src.startsWith('data:image/')) {
+          if (isStampablePhotoSrc(src)) {
             dataIndices.push(idx);
           }
         });
@@ -1314,9 +1380,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           dataIndices.map((idx) => ({
             sourceUrl: basePhotos[idx].originalDataUrl || basePhotos[idx].dataUrl,
             label: basePhotos[idx].label,
-          })),
-          profile.whatsappNumber,
-          'Daniel'
+          }))
         );
 
         let changedAny = false;
@@ -1341,7 +1405,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
         if (batch.rateLimited) {
           const waitSec = batch.retryAfterSeconds ?? 45;
-          rateLimitMessage = `Limite temporário da API atingido após atualizar ${updatedVehiclesCount} veículo(s). Aguarde ${waitSec}s e clique novamente para continuar nos demais.`;
+          rateLimitMessage = `Limite temporário da API atingido após atualizar ${updatedVehiclesCount} veículo(s) para @USADOFACILPSO. Aguarde ${waitSec}s e clique novamente para continuar nos demais.`;
           break;
         }
       }
@@ -1362,8 +1426,8 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           tone: updatedVehiclesCount > 0 ? 'success' : 'info',
           message:
             updatedVehiclesCount > 0
-              ? `Placa Daniel (66 99680 9480) aplicada em ${stampedPhotosCount} foto(s) de ${updatedVehiclesCount} veículo(s). Se algum ângulo específico precisar ajuste, toque em "Fotos" e "Editar proteção".`
-              : 'Nenhuma nova placa detectada automaticamente. Você pode marcar manualmente qualquer foto abrindo "Fotos" > "Ocultar placa/tel".',
+              ? `Placa @USADOFACILPSO aplicada em ${stampedPhotosCount} foto(s) de ${updatedVehiclesCount} veículo(s). Se algum ângulo específico precisar ajuste, toque em "Placa" na foto.`
+              : 'Nenhuma placa nova ou antiga detectada automaticamente. Você pode marcar manualmente qualquer foto abrindo "Placa".',
         });
       }
     } finally {
@@ -1383,23 +1447,33 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
   };
 
   const handleStampSingleVehiclePlates = async (vehicleId: string) => {
-    const target = vehicles.find((v) => v.id === vehicleId);
+    let target = vehicles.find((v) => v.id === vehicleId);
     if (!target || isStampingModalVehicle || stampingRowVehicleId) return;
-    const basePhotos = getVehiclePhotosList(target);
-    if (basePhotos.length === 0) return;
 
     setIsStampingModalVehicle(true);
     setStampingRowVehicleId(vehicleId);
-    setModalStampStatus('Detectando placas e aplicando Daniel (66 99680 9480)...');
+    setModalStampStatus('Detectando placas e aplicando @USADOFACILPSO...');
     try {
+      if (
+        onEnsureVehiclePhotos &&
+        !target.cloudGalleryLoaded &&
+        (target.hasCloudGallery || (target.photos?.length ?? 0) <= 1)
+      ) {
+        const hydrated = await onEnsureVehiclePhotos(target.id);
+        if (hydrated && typeof hydrated === 'object' && 'id' in hydrated) {
+          target = hydrated as Vehicle;
+        }
+      }
+
+      const basePhotos = getVehiclePhotosList(target);
+      if (basePhotos.length === 0) return;
+
       const updated = [...basePhotos];
       const batch = await autoProtectPhotosBatch(
         updated.map((p) => ({
           sourceUrl: p.originalDataUrl || p.dataUrl,
           label: p.label,
-        })),
-        profile.whatsappNumber,
-        'Daniel'
+        }))
       );
 
       let stamped = 0;
@@ -1419,7 +1493,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
       if (stamped > 0) {
         onUpdateVehiclePhotos(target.id, updated);
         setPhotoPrivacyView('public');
-        const msg = `Placa Daniel aplicada em ${stamped} foto(s) de ${title}.`;
+        const msg = `Placa @USADOFACILPSO aplicada em ${stamped} foto(s) de ${title}.`;
         setModalStampStatus(msg);
         setImportNotice({ tone: 'success', message: msg });
       } else if (batch.rateLimited) {
@@ -1525,13 +1599,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
       setSelectedCardPhotoIdx((prev) => ({ ...prev, [targetId]: 0 }));
       setPhotoPrivacyView('public');
       setModalStampStatus(
-        `${prepared.length} foto(s) carregada(s)! Aplicando placa Daniel (${profile.whatsappNumber})...`
+        `${prepared.length} foto(s) carregada(s)! Aplicando placa @USADOFACILPSO...`
       );
 
       const batch = await autoProtectPhotosBatch(
-        prepared.map((p) => ({ sourceUrl: p.dataUrl, label: p.label })),
-        profile.whatsappNumber,
-        'Daniel'
+        prepared.map((p) => ({ sourceUrl: p.dataUrl, label: p.label }))
       );
 
       const stamped = applyProtectedResultsToSlots(targetId, prepared, batch.results);
@@ -1539,11 +1611,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
       if (batch.rateLimited) {
         setModalStampStatus(
-          `${prepared.length} foto(s) substituída(s) em HD (${stamped} com placa Daniel). Limite temporário da API atingido para o restante — aguarde ~45s e clique em "Aplicar placa Daniel" ou use "Editar".${warnFailed}`
+          `${prepared.length} foto(s) substituída(s) em HD (${stamped} com placa @USADOFACILPSO). Limite temporário da API atingido para o restante — aguarde ~45s e clique em "Placa @USADOFACILPSO" ou use "Editar".${warnFailed}`
         );
       } else {
         setModalStampStatus(
-          `${prepared.length} foto(s) substituída(s) em HD e ${stamped} placa(s) coberta(s) automaticamente com Daniel (${profile.whatsappNumber}).${warnFailed}`
+          `${prepared.length} foto(s) substituída(s) em HD e ${stamped} placa(s) coberta(s) automaticamente com @USADOFACILPSO.${warnFailed}`
         );
       }
     } catch {
@@ -1586,13 +1658,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
       // Update immediately so the user sees the new image without waiting for the API
       onUpdateVehiclePhotos(targetVehicle.id, immediateList);
       setPhotoPrivacyView('public');
-      setModalStampStatus('Foto carregada! Verificando placa para aplicar Daniel...');
+      setModalStampStatus('Foto carregada! Verificando placa para aplicar @USADOFACILPSO...');
 
-      const batch = await autoProtectPhotosBatch(
-        [{ sourceUrl: hdDataUrl, label: immediatePhoto.label || 'Foto Principal (Capa)' }],
-        profile.whatsappNumber,
-        'Daniel'
-      );
+      const batch = await autoProtectPhotosBatch([
+        { sourceUrl: hdDataUrl, label: immediatePhoto.label || 'Foto Principal (Capa)' },
+      ]);
       const res = batch.results[0];
       const hasPlateOrContact = Boolean(res && (res.plateCount > 0 || res.contactCount > 0));
 
@@ -1602,7 +1672,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
       const vehicleTitle = `${targetVehicle.brand} ${targetVehicle.model} ${targetVehicle.year}`.trim();
       if (hasPlateOrContact) {
-        const msg = `${vehicleTitle}: foto ${targetIndex + 1} substituída em HD com placa Daniel aplicada automaticamente.`;
+        const msg = `${vehicleTitle}: foto ${targetIndex + 1} substituída em HD com placa @USADOFACILPSO aplicada automaticamente.`;
         setModalStampStatus(msg);
         setImportNotice({ tone: 'success', message: msg });
       } else if (batch.rateLimited) {
@@ -1683,19 +1753,17 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
         [targetVehicle.id]: Math.max(0, existingPhotos.length),
       }));
       setModalStampStatus(
-        `${prepared.length} foto(s) carregada(s)! Aplicando proteção Daniel...`
+        `${prepared.length} foto(s) carregada(s)! Aplicando proteção @USADOFACILPSO...`
       );
 
       const batch = await autoProtectPhotosBatch(
-        prepared.map((p) => ({ sourceUrl: p.dataUrl, label: p.label })),
-        profile.whatsappNumber,
-        'Daniel'
+        prepared.map((p) => ({ sourceUrl: p.dataUrl, label: p.label }))
       );
 
       const stamped = applyProtectedResultsToSlots(targetVehicle.id, prepared, batch.results);
       const vehicleTitle = `${targetVehicle.brand} ${targetVehicle.model} ${targetVehicle.year}`.trim();
       const warnFailed = failedCount > 0 ? ` · ${failedCount} arquivo(s) inválido(s) ignorado(s)` : '';
-      const msg = `${vehicleTitle}: +${prepared.length} foto(s) adicionada(s) em HD (${stamped} placa(s) coberta(s) com Daniel)${warnFailed}.`;
+      const msg = `${vehicleTitle}: +${prepared.length} foto(s) adicionada(s) em HD (${stamped} placa(s) coberta(s) com @USADOFACILPSO)${warnFailed}.`;
       setModalStampStatus(msg);
       setImportNotice({ tone: failedCount > 0 ? 'info' : 'success', message: msg });
     } catch {
@@ -1789,13 +1857,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
       setSelectedCardPhotoIdx((prev) => ({ ...prev, [targetVehicle.id]: 0 }));
       setImportNotice({
         tone: 'info',
-        message: `${vehicleTitle}: ${prepared.length} foto(s) carregada(s) em HD! Aplicando placa Daniel (${profile.whatsappNumber})...`,
+        message: `${vehicleTitle}: ${prepared.length} foto(s) carregada(s) em HD! Aplicando placa @USADOFACILPSO...`,
       });
 
       const batch = await autoProtectPhotosBatch(
-        prepared.map((p) => ({ sourceUrl: p.dataUrl, label: p.label })),
-        profile.whatsappNumber,
-        'Daniel'
+        prepared.map((p) => ({ sourceUrl: p.dataUrl, label: p.label }))
       );
 
       const stamped = applyProtectedResultsToSlots(targetVehicle.id, prepared, batch.results);
@@ -1804,12 +1870,12 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
       if (batch.rateLimited) {
         setImportNotice({
           tone: 'info',
-          message: `${vehicleTitle}: ${prepared.length} foto(s) substituída(s) em HD (${stamped} placa(s) coberta(s) com Daniel). Limite temporário da API atingido para o restante — aguarde ~45s e clique em "Daniel" no cartão.${warnFailed}`,
+          message: `${vehicleTitle}: ${prepared.length} foto(s) substituída(s) em HD (${stamped} placa(s) coberta(s) com @USADOFACILPSO). Limite temporário da API atingido para o restante — aguarde ~45s e clique em "Placa @USADOFACILPSO" no cartão.${warnFailed}`,
         });
       } else {
         setImportNotice({
           tone: 'success',
-          message: `${vehicleTitle}: todas as ${prepared.length} foto(s) substituída(s) em HD e ${stamped} placa(s) coberta(s) automaticamente com Daniel (${profile.whatsappNumber}).${warnFailed}`,
+          message: `${vehicleTitle}: todas as ${prepared.length} foto(s) substituída(s) em HD e ${stamped} placa(s) coberta(s) automaticamente com @USADOFACILPSO.${warnFailed}`,
         });
       }
     } catch {
@@ -1940,15 +2006,13 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
   const handleQuickProtectAllPlates = async () => {
     if (newPhotos.length === 0 || isProtectingPhotos) return;
     setIsProtectingPhotos(true);
-    setQuickAddStatus(`Protegendo placas com contato Daniel (${newPhotos.length} fotos)...`);
+    setQuickAddStatus(`Protegendo placas com @USADOFACILPSO (${newPhotos.length} fotos)...`);
     try {
       const batch = await autoProtectPhotosBatch(
         newPhotos.map((p) => ({
           sourceUrl: p.originalDataUrl || p.dataUrl,
           label: p.label,
-        })),
-        profile.whatsappNumber,
-        'Daniel'
+        }))
       );
 
       const updated = newPhotos.map((photo, idx) => {
@@ -2742,61 +2806,62 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
             <div className="pt-3 border-t border-zinc-800/70 flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs text-zinc-400">
-                Edite <strong>foto por foto</strong> nas miniaturas ou clique em <strong>Substituir todas as fotos</strong> no carro desejado para carregar tudo de uma vez em HD com placa Daniel.
+                Edite <strong>foto por foto</strong> nas miniaturas ou clique em <strong>Substituir todas as fotos</strong> no carro desejado para carregar tudo de uma vez em HD com placa <strong>@USADOFACILPSO</strong>.
               </p>
               <div className="flex flex-wrap items-center gap-2">
-                {customDataVehicles.length > 0 && (
+                {vehiclesWithPhotos.length > 0 && (
                   <>
                     <button
                       type="button"
                       disabled={isBatchStampingPlates}
-                      onClick={() => handleBatchStampImportedPlates(vehiclesNeedingPlateStamp.length > 0)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-300 bg-blue-950/60 border border-blue-800/80 hover:bg-blue-900/60 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                      onClick={() => handleBatchStampImportedPlates(false)}
+                      title="Detecta placas abertas e placas antigas (Daniel) em todos os veículos e troca para @USADOFACILPSO"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-200 bg-blue-950/70 border border-blue-700/80 hover:bg-blue-900/70 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                     >
                       {isBatchStampingPlates ? (
                         <>
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                           {batchStampProgress
-                            ? `Aplicando ${batchStampProgress.done + 1}/${batchStampProgress.total}...`
-                            : 'Aplicando placas...'}
+                            ? `Atualizando ${batchStampProgress.done + 1}/${batchStampProgress.total}...`
+                            : 'Atualizando placas...'}
                         </>
                       ) : (
                         <>
                           <Shield className="w-3.5 h-3.5" />
-                          {vehiclesNeedingPlateStamp.length > 0
-                            ? `Aplicar Daniel nas pendentes (${vehiclesNeedingPlateStamp.length})`
-                            : 'Reaplicar Daniel nas placas'}
+                          Trocar placas para @USADOFACILPSO ({vehiclesWithPhotos.length})
                         </>
                       )}
                     </button>
                     {vehiclesNeedingPlateStamp.length > 0 &&
-                      vehiclesNeedingPlateStamp.length < customDataVehicles.length && (
+                      vehiclesNeedingPlateStamp.length < vehiclesWithPhotos.length && (
                         <button
                           type="button"
                           disabled={isBatchStampingPlates}
-                          onClick={() => handleBatchStampImportedPlates(false)}
+                          onClick={() => handleBatchStampImportedPlates(true)}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-zinc-300 bg-[#121215] border border-zinc-700 hover:bg-zinc-900/80 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
-                          Reaplicar todas ({customDataVehicles.length})
+                          Só pendentes ({vehiclesNeedingPlateStamp.length})
                         </button>
                       )}
-                    <label
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-200 bg-emerald-950/60 border border-emerald-800/80 hover:bg-emerald-900/60 rounded-lg transition-colors whitespace-nowrap ${
-                        isImportingStock ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
-                      }`}
-                    >
-                      <input
-                        ref={stockRefreshInputRef}
-                        type="file"
-                        disabled={isImportingStock}
-                        onChange={handleStockPhotoRefresh}
-                        className="sr-only"
-                      />
-                      <Images className="w-3.5 h-3.5" />
-                      Atualizar fotos em HD (.zip)
-                    </label>
                   </>
+                )}
+                {customDataVehicles.length > 0 && (
+                  <label
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-200 bg-emerald-950/60 border border-emerald-800/80 hover:bg-emerald-900/60 rounded-lg transition-colors whitespace-nowrap ${
+                      isImportingStock ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
+                    }`}
+                  >
+                    <input
+                      ref={stockRefreshInputRef}
+                      type="file"
+                      disabled={isImportingStock}
+                      onChange={handleStockPhotoRefresh}
+                      className="sr-only"
+                    />
+                    <Images className="w-3.5 h-3.5" />
+                    Atualizar fotos em HD (.zip)
+                  </label>
                 )}
               </div>
             </div>
@@ -2804,25 +2869,25 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
             {vehiclesNeedingPlateStamp.length > 0 && (
               <div className="px-4 py-2.5 bg-blue-950/60 border border-blue-800/80 rounded-xl flex flex-wrap items-center justify-between gap-3">
                 <p className="text-xs text-blue-100">
-                  <strong>{vehiclesNeedingPlateStamp.length} veículo(s) importado(s)</strong> ainda estão sem a placa personalizada <strong>Daniel · 66 99680 9480</strong>.
+                  <strong>{vehiclesNeedingPlateStamp.length} veículo(s)</strong> podem ser atualizados automaticamente para a placa personalizada <strong>USADO FÁCIL · @USADOFACILPSO</strong>.
                 </p>
                 <button
                   type="button"
                   disabled={isBatchStampingPlates}
-                  onClick={() => handleBatchStampImportedPlates(true)}
+                  onClick={() => handleBatchStampImportedPlates(false)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors shrink-0 cursor-pointer"
                 >
                   {isBatchStampingPlates ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       {batchStampProgress
-                        ? `Carimbando ${batchStampProgress.currentTitle}...`
+                        ? `Atualizando ${batchStampProgress.currentTitle}...`
                         : 'Aplicando...'}
                     </>
                   ) : (
                     <>
                       <Sparkles className="w-3.5 h-3.5" />
-                      Colocar Daniel e 66 99680 9480 agora
+                      Aplicar @USADOFACILPSO agora
                     </>
                   )}
                 </button>
@@ -3222,7 +3287,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                             replacingRowVehicleIdRef.current = v.id;
                             replaceRowPhotosInputRef.current?.click();
                           }}
-                          title="Selecionar várias fotos de uma vez para substituir todas as imagens deste veículo em HD e cobrir a placa com Daniel"
+                          title="Selecionar várias fotos de uma vez para substituir todas as imagens deste veículo em HD e cobrir a placa com @USADOFACILPSO"
                           className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-blue-300 bg-blue-950/60 border border-blue-800/80 hover:bg-blue-900/60 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                         >
                           {replacingRowVehicleId === v.id && rowPhotoActionMode === 'replace' ? (
@@ -3311,7 +3376,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 };
                                 replaceSinglePhotoInputRef.current?.click();
                               }}
-                              title="Substituir apenas esta foto (em HD com placa Daniel)"
+                              title="Substituir apenas esta foto (em HD com placa @USADOFACILPSO)"
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 bg-emerald-950/60 border border-emerald-800/80 hover:bg-emerald-900/60 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
                             >
                               {isReplacingThisSingle ? (
@@ -3460,20 +3525,36 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                           )}
 
                           {photosList.length > 0 && (
-                            <button
-                              type="button"
-                              disabled={Boolean(stampingRowVehicleId)}
-                              onClick={() => handleStampSingleVehiclePlates(v.id)}
-                              title="Detectar placas e carimbar Daniel · (66) 99680-9480 automaticamente"
-                              className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-emerald-300 bg-emerald-950/60 border border-emerald-800/80 hover:bg-emerald-900/60 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
-                            >
-                              {stampingRowVehicleId === v.id ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Sparkles className="w-3.5 h-3.5" />
-                              )}
-                              Placa Daniel
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                disabled={Boolean(stampingRowVehicleId)}
+                                onClick={() => handleStampSingleVehiclePlates(v.id)}
+                                title="Detectar placas (ou placa antiga Daniel) e aplicar @USADOFACILPSO automaticamente"
+                                className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-emerald-300 bg-emerald-950/60 border border-emerald-800/80 hover:bg-emerald-900/60 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+                              >
+                                {stampingRowVehicleId === v.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Sparkles className="w-3.5 h-3.5" />
+                                )}
+                                Placa @USADOFACILPSO
+                              </button>
+                              <button
+                                type="button"
+                                disabled={Boolean(syncingRowVehicleId) || isSyncingCloud}
+                                onClick={() => handleSyncSingleVehicleToCloud(v)}
+                                title="Enviar as fotos deste veículo para o site (5 primeiras em qualidade boa HD + demais leves, até 10 fotos)"
+                                className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-blue-300 bg-blue-950/60 border border-blue-800/80 hover:bg-blue-900/60 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+                              >
+                                {syncingRowVehicleId === v.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Upload className="w-3.5 h-3.5" />
+                                )}
+                                {syncingRowVehicleId === v.id ? 'Enviando HD...' : 'Subir HD p/ site'}
+                              </button>
+                            </>
                           )}
                         </div>
 
@@ -4374,7 +4455,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                           <Shield className="w-3.5 h-3.5" />
                         )}
                         <span>
-                          {isProtectingPhotos ? 'Protegendo placas...' : 'Ocultar placas (Daniel)'}
+                          {isProtectingPhotos ? 'Protegendo placas...' : 'Ocultar placas (@USADOFACILPSO)'}
                         </span>
                       </button>
                     </div>
@@ -4884,7 +4965,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                         ) : (
                           <Sparkles className="w-3.5 h-3.5" />
                         )}
-                        {isStampingModalVehicle ? 'Aplicando placa...' : 'Aplicar placa Daniel'}
+                        {isStampingModalVehicle ? 'Aplicando placa...' : 'Placa @USADOFACILPSO'}
                       </button>
                       <button
                         type="button"
@@ -4976,7 +5057,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
                   >
                     <Upload className="w-4 h-4" />
-                    Carregar fotos em HD (+ placa Daniel)
+                    Carregar fotos em HD (+ @USADOFACILPSO)
                   </button>
                 </div>
               ) : (

@@ -208,19 +208,20 @@ function cleanFirestoreData<T>(data: T): T {
   return JSON.parse(JSON.stringify(data));
 }
 
-// Split storage strategy (v2 - Crisp WebP HD, zero cover duplication, quota-safe):
+// Split storage strategy (v5 - Smart Tiered WebP, up to 10 photos per vehicle):
 // - Browser IndexedDB keeps full 1440px photos untouched on the broker's device.
-// - Firestore stores the cover ONCE in /vehicles/{id}.imageUrl (760px WebP, <= 32k chars / ~24 KiB binary ≈ 40 KiB JPEG)
-//   and up to 3 additional prioritized gallery photos in /vehicles/{id}/photos/p_01..p_03
-//   (960px WebP, <= 44k chars / ~33 KiB binary ≈ 55 KiB JPEG each).
-// - Total per 4-photo vehicle: ~175-190 KiB (~19k write units for 103 cars = <50% of 40k daily free cap),
-//   while cutting read units per visitor by ~50% and keeping photos sharp on phones and PDF catalogs.
-export const CLOUD_PHOTO_QUALITY_VERSION = 2;
+// - Storefront cover (/vehicles/{id}.imageUrl): crisp & fast 960px WebP (<= 72k chars / ~54 KiB binary).
+// - First 5 gallery photos (p_00..p_04): good sharp HD 1200px WebP (<= 128k chars / ~96 KiB binary).
+// - Remaining photos (p_05..p_09): lighter decent quality 920px WebP (<= 68k chars / ~51 KiB binary).
+// - Keeps all angles available with sharp primary photos while using ~3x less Firebase quota & storage.
+export const CLOUD_PHOTO_QUALITY_VERSION = 5;
 
-const MAX_INLINE_VEHICLE_CHARS = 38_000;
-const MAX_COVER_THUMB_CHARS = 32_000;
-const MAX_SINGLE_PHOTO_DOC_CHARS = 44_000;
-const MAX_CLOUD_PHOTOS_PER_VEHICLE = 4;
+const MAX_INLINE_VEHICLE_CHARS = 88_000;
+const MAX_COVER_THUMB_CHARS = 72_000;
+const MAX_PRIMARY_PHOTO_DOC_CHARS = 128_000;
+const MAX_SECONDARY_PHOTO_DOC_CHARS = 68_000;
+const PRIMARY_HD_PHOTO_COUNT = 5;
+const MAX_CLOUD_PHOTOS_PER_VEHICLE = 10;
 
 let cachedWebpSupport: boolean | null = null;
 
@@ -244,7 +245,7 @@ function supportsWebpEncoding(): boolean {
 async function encodePhotoForFirestore(
   dataUrl: string,
   maxChars: number,
-  variant: 'cover' | 'gallery'
+  variant: 'cover' | 'gallery_hd' | 'gallery_eco'
 ): Promise<string> {
   if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
     return typeof dataUrl === 'string' ? dataUrl : '';
@@ -265,23 +266,31 @@ async function encodePhotoForFirestore(
       const natW = img.naturalWidth || img.width || 960;
       const natH = img.naturalHeight || img.height || 720;
 
-      // Balanced WebP ladder: preserves crisp bodywork, dashboards, and plate stamps without blowing quota
+      // 3-tier WebP ladder: light crisp cover, 5 sharp primary photos, and compact-but-clean secondary photos
       const attempts =
         variant === 'cover'
           ? [
-              { dim: 760, q: useWebp ? 0.78 : 0.74 },
-              { dim: 720, q: useWebp ? 0.72 : 0.68 },
-              { dim: 660, q: useWebp ? 0.68 : 0.64 },
-              { dim: 600, q: useWebp ? 0.64 : 0.60 },
-              { dim: 540, q: useWebp ? 0.60 : 0.56 },
-            ]
-          : [
               { dim: 960, q: useWebp ? 0.80 : 0.76 },
-              { dim: 880, q: useWebp ? 0.74 : 0.70 },
-              { dim: 800, q: useWebp ? 0.70 : 0.66 },
-              { dim: 720, q: useWebp ? 0.66 : 0.62 },
-              { dim: 640, q: useWebp ? 0.62 : 0.58 },
-            ];
+              { dim: 900, q: useWebp ? 0.76 : 0.72 },
+              { dim: 840, q: useWebp ? 0.72 : 0.68 },
+              { dim: 780, q: useWebp ? 0.68 : 0.64 },
+              { dim: 720, q: useWebp ? 0.64 : 0.60 },
+            ]
+          : variant === 'gallery_hd'
+            ? [
+                { dim: 1200, q: useWebp ? 0.82 : 0.78 },
+                { dim: 1120, q: useWebp ? 0.78 : 0.74 },
+                { dim: 1024, q: useWebp ? 0.74 : 0.70 },
+                { dim: 960, q: useWebp ? 0.70 : 0.66 },
+                { dim: 880, q: useWebp ? 0.66 : 0.62 },
+              ]
+            : [
+                { dim: 920, q: useWebp ? 0.74 : 0.70 },
+                { dim: 860, q: useWebp ? 0.70 : 0.66 },
+                { dim: 800, q: useWebp ? 0.66 : 0.62 },
+                { dim: 740, q: useWebp ? 0.62 : 0.58 },
+                { dim: 680, q: useWebp ? 0.58 : 0.54 },
+              ];
 
       let best = dataUrl;
       for (const { dim, q } of attempts) {
@@ -325,10 +334,11 @@ export function hasUpgradableLocalPhotos(v: Vehicle): boolean {
   if (typeof v.imageUrl === 'string' && v.imageUrl && !v.imageUrl.startsWith('data:image/')) {
     return true;
   }
-  if (coverLen > 14_000) return true;
+  if (coverLen > 45_000) return true;
   if (Array.isArray(v.photos)) {
+    if (v.photos.length > 4) return true;
     return v.photos.some(
-      (p) => typeof p?.dataUrl === 'string' && p.dataUrl.length > 18_000
+      (p) => typeof p?.dataUrl === 'string' && p.dataUrl.length > 50_000
     );
   }
   return false;
@@ -427,28 +437,33 @@ async function prepareVehicleAndGalleryDocs(vehicle: Vehicle): Promise<{
     addIfNew(p);
   }
 
-  // Only store the additional gallery photos (indices 1..3) in /vehicles/{id}/photos
-  // because index 0 (the cover) is already stored in crisp 960px WebP in summaryDoc.imageUrl
-  const additionalPhotos = prioritizedPhotos.slice(1, MAX_CLOUD_PHOTOS_PER_VEHICLE);
+  // Store up to 10 photos in /vehicles/{id}/photos/:
+  // - First 5 photos (p_00..p_04): sharp good quality (1200px WebP, <= 128k chars)
+  // - Photos 6..10 (p_05..p_09): lighter clean quality (920px WebP, <= 68k chars)
+  const galleryPhotosToStore = prioritizedPhotos.slice(0, MAX_CLOUD_PHOTOS_PER_VEHICLE);
   const photoDocs: Array<{
     id: string;
     data: { slotId: string; label: string; dataUrl: string; order: number };
   }> = [];
 
-  for (let i = 0; i < additionalPhotos.length; i++) {
-    const p = additionalPhotos[i];
+  for (let i = 0; i < galleryPhotosToStore.length; i++) {
+    const p = galleryPhotosToStore[i];
     const url = typeof p?.dataUrl === 'string' ? p.dataUrl : '';
     if (!url) continue;
-    const fitUrl = await encodePhotoForFirestore(url, MAX_SINGLE_PHOTO_DOC_CHARS, 'gallery');
-    if (fitUrl.length > 180_000) continue; // strict Firestore 1 MiB & quota guard
-    const orderIdx = i + 1;
+    const isPrimary = i < PRIMARY_HD_PHOTO_COUNT;
+    const fitUrl = await encodePhotoForFirestore(
+      url,
+      isPrimary ? MAX_PRIMARY_PHOTO_DOC_CHARS : MAX_SECONDARY_PHOTO_DOC_CHARS,
+      isPrimary ? 'gallery_hd' : 'gallery_eco'
+    );
+    if (fitUrl.length > 260_000) continue; // strict Firestore 1 MiB & quota safety guard
     photoDocs.push({
-      id: `p_${String(orderIdx).padStart(2, '0')}`,
+      id: `p_${String(i).padStart(2, '0')}`,
       data: {
-        slotId: p.slotId || `foto-${String(orderIdx + 1).padStart(2, '0')}`,
-        label: p.label || `Foto ${orderIdx + 1}`,
+        slotId: p.slotId || (i === 0 ? firstSlotId : `foto-${String(i + 1).padStart(2, '0')}`),
+        label: p.label || (i === 0 ? firstLabel : `Foto ${i + 1}`),
         dataUrl: fitUrl,
-        order: orderIdx,
+        order: i,
       },
     });
   }
@@ -458,8 +473,8 @@ async function prepareVehicleAndGalleryDocs(vehicle: Vehicle): Promise<{
     imageUrl: crispCover,
     coverSlotId: firstSlotId,
     coverLabel: firstLabel,
-    // Keep summaryDoc.photos empty in Firestore so the cover is NEVER stored twice;
-    // normalizeVehicle() reconstructs photos = [cover] automatically on load.
+    // Keep summaryDoc.photos empty so storefront listing loads fast;
+    // opening any vehicle hydrates p_00..p_04 (good HD) + p_05..p_09 (eco clean).
     photos: [],
     hasCloudGallery: photoDocs.length > 0,
     cloudPhotoQuality: CLOUD_PHOTO_QUALITY_VERSION,
@@ -649,11 +664,13 @@ export async function saveSingleVehicleToCloud(
 
     if (photoDocs.length > 0) {
       const batch = writeBatch(db);
-      // Clean up any legacy low-res p_00 cover duplicate from v1 syncs
-      batch.delete(doc(db, 'vehicles', vehicle.id, 'photos', 'p_00'));
       for (const pDoc of photoDocs) {
         const pRef = doc(db, 'vehicles', vehicle.id, 'photos', pDoc.id);
         batch.set(pRef, pDoc.data);
+      }
+      // Clean up any leftover photo slots if this vehicle now has fewer photos
+      for (let extra = photoDocs.length; extra < MAX_CLOUD_PHOTOS_PER_VEHICLE; extra++) {
+        batch.delete(doc(db, 'vehicles', vehicle.id, 'photos', `p_${String(extra).padStart(2, '0')}`));
       }
       await batch.commit();
     }

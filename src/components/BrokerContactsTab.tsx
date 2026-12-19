@@ -56,6 +56,8 @@ const CHANNEL_LABEL: Record<LeadCaptureChannel, string> = {
   formulario_vitrine: 'Ficha Vitrine',
   whatsapp_financiamento: 'WhatsApp Financiamento',
   formulario_financiamento: 'Ficha Financiamento',
+  lista_vip_vitrine: 'Lista VIP Vitrine',
+  lista_vip_catalogo: 'Lista VIP Catálogo',
   manual: 'Cadastro Manual',
 };
 

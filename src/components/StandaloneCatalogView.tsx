@@ -11,7 +11,7 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
-import type { BodyType, BrokerProfile, Vehicle } from '../types';
+import type { BodyType, BrokerProfile, BuyerLead, Vehicle } from '../types';
 import {
   buildVehicleShareUrl,
   buildWhatsAppHref,
@@ -25,12 +25,14 @@ import {
 import { buildVehicleCatalogDetails, buildVehicleCatalogPdf } from '../utils/catalogPdf';
 import { VehicleImage } from './VehicleImage';
 import { VerifiedSeal } from './Header';
+import { VipInlineBanner } from './VipLeadCapture';
 
 interface StandaloneCatalogViewProps {
   vehicles: Vehicle[];
   profile: BrokerProfile;
   onSelectVehicle: (vehicle: Vehicle) => void;
   onEnsureVehiclePhotos?: (vehicleId: string) => void | Promise<unknown>;
+  onCreateLead: (lead: Omit<BuyerLead, 'id' | 'createdAt' | 'stage'>) => void;
 }
 
 type CatalogBodyFilter = 'Todos' | 'Carros' | 'Motos' | BodyType;
@@ -51,6 +53,7 @@ export function StandaloneCatalogView({
   profile,
   onSelectVehicle,
   onEnsureVehiclePhotos,
+  onCreateLead,
 }: StandaloneCatalogViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [bodyFilter, setBodyFilter] = useState<CatalogBodyFilter>('Todos');
@@ -581,6 +584,14 @@ export function StandaloneCatalogView({
               })}
             </div>
           )}
+        </section>
+
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-2">
+          <VipInlineBanner
+            profile={profile}
+            channel="lista_vip_catalogo"
+            onCreateLead={onCreateLead}
+          />
         </section>
       </main>
 

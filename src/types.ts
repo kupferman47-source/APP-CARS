@@ -57,7 +57,7 @@ export interface Vehicle {
   tradeInMaxValue?: number;
   hasCloudGallery?: boolean;
   cloudGalleryLoaded?: boolean;
-  /** Cloud image quality schema version (2 = crisp WebP HD without cover duplication) */
+  /** Cloud image quality schema version (5 = tiered WebP: 960px cover, 5 primary 1200px HD + photos 6-10 920px eco) */
   cloudPhotoQuality?: number;
   coverSlotId?: string;
   coverLabel?: string;
@@ -79,6 +79,8 @@ export type LeadCaptureChannel =
   | 'formulario_vitrine'
   | 'whatsapp_financiamento'
   | 'formulario_financiamento'
+  | 'lista_vip_vitrine'
+  | 'lista_vip_catalogo'
   | 'manual';
 
 export interface BuyerLead {

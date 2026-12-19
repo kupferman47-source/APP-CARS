@@ -43,7 +43,7 @@ export function VehicleDetailModal({
   const [downPayment, setDownPayment] = useState(0);
   const [months, setMonths] = useState(48);
   const [hasCnh, setHasCnh] = useState(true);
-  const [incomeProfile, setIncomeProfile] = useState<IncomeProfile>('CLT');
+  const [incomeProfile, setIncomeProfile] = useState<IncomeProfile | ''>('');
   const [hasTradeIn, setHasTradeIn] = useState(false);
   const [tradeInKind, setTradeInKind] = useState<BuyerTradeInKind>('Moto');
   const [tradeInValue, setTradeInValue] = useState('');
@@ -54,6 +54,9 @@ export function VehicleDetailModal({
   const [buyerBirthDate, setBuyerBirthDate] = useState('');
   const [buyerPhone, setBuyerPhone] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [invalidField, setInvalidField] = useState<
+    'name' | 'phone' | 'income' | 'cpf' | 'dob' | 'tradeIn' | null
+  >(null);
   const [submitted, setSubmitted] = useState(false);
   const [contactSaved, setContactSaved] = useState(false);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
@@ -62,6 +65,10 @@ export function VehicleDetailModal({
   const capturedSignatureRef = useRef<string | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const phoneInputRef = useRef<HTMLInputElement | null>(null);
+  const incomeSelectRef = useRef<HTMLSelectElement | null>(null);
+  const cpfInputRef = useRef<HTMLInputElement | null>(null);
+  const dobInputRef = useRef<HTMLInputElement | null>(null);
+  const tradeInInputRef = useRef<HTMLInputElement | null>(null);
 
   const galleryPhotos = vehicle
     ? vehicle.photos && vehicle.photos.length > 0
@@ -96,7 +103,7 @@ export function VehicleDetailModal({
       setDownPayment(Math.round((price * 0.3) / 500) * 500);
       setMonths(48);
       setHasCnh(true);
-      setIncomeProfile('CLT');
+      setIncomeProfile('');
       setHasTradeIn(false);
       setTradeInKind('Moto');
       setTradeInValue('');
@@ -105,6 +112,7 @@ export function VehicleDetailModal({
       setBuyerBirthDate('');
       setBuyerPhone('');
       setFormError(null);
+      setInvalidField(null);
       setSubmitted(false);
       setContactSaved(false);
       setActivePhotoIndex(0);
@@ -181,31 +189,76 @@ export function VehicleDetailModal({
 - Telefone: ${buyerPhone || '(a informar)'}
 - CNH: ${hasCnh ? 'Sim' : 'Não'} | Renda: ${incomeProfile}${hasTradeIn ? `\n- Veículo na negociação: ${tradeInSummaryText}` : ''}`;
 
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!buyerName.trim()) {
-      setFormError('Digite seu nome completo.');
+  const validateSimulationFields = (): IncomeProfile | null => {
+    const cleanName = buyerName.trim();
+    const phoneDigits = buyerPhone.replace(/\D/g, '');
+    const cpfDigits = buyerCpf.replace(/\D/g, '');
+    const dobDigits = buyerBirthDate.replace(/\D/g, '');
+
+    if (cleanName.length < 2) {
+      setFormError('Preencha seu nome completo para fazer a simulação.');
+      setInvalidField('name');
       nameInputRef.current?.focus();
-      return;
+      nameInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return null;
     }
-    if (buyerPhone.replace(/\D/g, '').length < 10) {
-      setFormError('Digite seu WhatsApp com DDD.');
+    if (phoneDigits.length < 10) {
+      setFormError('Preencha seu WhatsApp com DDD para receber o resultado da simulação.');
+      setInvalidField('phone');
       phoneInputRef.current?.focus();
-      return;
+      phoneInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return null;
     }
-    if (buyerCpf.replace(/\D/g, '').length < 11) {
-      setFormError('Digite os 11 números do seu CPF.');
-      return;
+    if (!incomeProfile) {
+      setFormError('Selecione seu perfil de renda (CLT, Autônomo, Empresário ou Aposentado).');
+      setInvalidField('income');
+      incomeSelectRef.current?.focus();
+      incomeSelectRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return null;
     }
-    if (buyerBirthDate.replace(/\D/g, '').length < 8) {
-      setFormError('Digite sua data de nascimento completa (dia/mês/ano).');
-      return;
+    if (cpfDigits.length < 11) {
+      setFormError('Preencha os 11 números do seu CPF para a simulação.');
+      setInvalidField('cpf');
+      cpfInputRef.current?.focus();
+      cpfInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return null;
+    }
+    if (dobDigits.length < 8) {
+      setFormError('Preencha sua data de nascimento completa (DD/MM/AAAA).');
+      setInvalidField('dob');
+      dobInputRef.current?.focus();
+      dobInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return null;
+    }
+    const day = Number(dobDigits.slice(0, 2));
+    const month = Number(dobDigits.slice(2, 4));
+    const year = Number(dobDigits.slice(4, 8));
+    if (day < 1 || day > 31 || month < 1 || month > 12 || year < 1900 || year > new Date().getFullYear()) {
+      setFormError('Informe uma data de nascimento válida (DD/MM/AAAA).');
+      setInvalidField('dob');
+      dobInputRef.current?.focus();
+      dobInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return null;
     }
     if (hasTradeIn && parsedTradeInValue <= 0) {
-      setFormError(`Informe o valor estimado ${tradeInKind === 'Moto' ? 'da sua moto' : 'do seu carro'} para dar de entrada.`);
-      return;
+      setFormError(
+        `Informe o valor estimado ${tradeInKind === 'Moto' ? 'da sua moto' : 'do seu carro'} para dar de entrada.`
+      );
+      setInvalidField('tradeIn');
+      tradeInInputRef.current?.focus();
+      tradeInInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return null;
     }
+
     setFormError(null);
+    setInvalidField(null);
+    return incomeProfile;
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const validIncome = validateSimulationFields();
+    if (!validIncome) return;
 
     const phoneDigits = buyerPhone.replace(/\D/g, '');
     const sig = `${vehicle.id}:${phoneDigits}:form`;
@@ -224,43 +277,32 @@ export function VehicleDetailModal({
       financedAmount,
       months,
       hasCnh,
-      incomeProfile,
+      incomeProfile: validIncome,
       hasTradeIn,
       tradeInKind: hasTradeIn ? tradeInKind : undefined,
       tradeInValue: hasTradeIn && parsedTradeInValue > 0 ? parsedTradeInValue : undefined,
       captureChannel: 'formulario_vitrine',
       capturedAt: new Date().toISOString(),
-      notes: `${hasTradeIn ? `Entrada com ${tradeInSummaryText}. ` : ''}Ficha enviada na vitrine (${months}x · entrada ${downPaymentPercent}% · ${hasCnh ? 'com CNH' : 'sem CNH'} · ${incomeProfile}).${isBelowRecommended ? ' Entrada abaixo de 30% — avaliar aprovação ou oferecer outro carro compatível.' : ' Entrada dentro da base de 30%+.'}`,
+      notes: `${hasTradeIn ? `Entrada com ${tradeInSummaryText}. ` : ''}Ficha enviada na vitrine (${months}x · entrada ${downPaymentPercent}% · ${hasCnh ? 'com CNH' : 'sem CNH'} · ${validIncome}).${isBelowRecommended ? ' Entrada abaixo de 30% — avaliar aprovação ou oferecer outro carro compatível.' : ' Entrada dentro da base de 30%+.'}`,
     });
     setSubmitted(true);
   };
 
   const handleWhatsAppSimulationClick = (e: MouseEvent<HTMLAnchorElement>) => {
-    const cleanName = buyerName.trim();
-    const phoneDigits = buyerPhone.replace(/\D/g, '');
-    if (cleanName.length < 2) {
+    const validIncome = validateSimulationFields();
+    if (!validIncome) {
       e.preventDefault();
-      setFormError('Digite seu nome completo e seu WhatsApp acima para enviar a simulação.');
-      nameInputRef.current?.focus();
-      nameInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
-    if (phoneDigits.length < 10) {
-      e.preventDefault();
-      setFormError('Digite seu número de WhatsApp com DDD acima para enviar a simulação.');
-      phoneInputRef.current?.focus();
-      phoneInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return;
-    }
-    setFormError(null);
 
+    const phoneDigits = buyerPhone.replace(/\D/g, '');
     const sig = `${vehicle.id}:${phoneDigits}`;
     if (!capturedSignatureRef.current || !capturedSignatureRef.current.startsWith(sig)) {
       capturedSignatureRef.current = `${sig}:wa`;
       onCreateLead({
-        name: cleanName,
-        cpf: buyerCpf.trim() || 'Não informado',
-        birthDate: buyerBirthDate.trim() || 'Não informada',
+        name: buyerName.trim(),
+        cpf: buyerCpf.trim(),
+        birthDate: buyerBirthDate.trim(),
         phone: buyerPhone.trim(),
         operationType: 'Financiamento',
         vehicleId: vehicle.id,
@@ -270,13 +312,13 @@ export function VehicleDetailModal({
         financedAmount,
         months,
         hasCnh,
-        incomeProfile,
+        incomeProfile: validIncome,
         hasTradeIn,
         tradeInKind: hasTradeIn ? tradeInKind : undefined,
         tradeInValue: hasTradeIn && parsedTradeInValue > 0 ? parsedTradeInValue : undefined,
         captureChannel: 'whatsapp_vitrine',
         capturedAt: new Date().toISOString(),
-        notes: `${hasTradeIn ? `Entrada com ${tradeInSummaryText}. ` : ''}Simulação enviada pelo WhatsApp na vitrine (${months}x · entrada ${downPaymentPercent}% · ${hasCnh ? 'com CNH' : 'sem CNH'} · ${incomeProfile}).`,
+        notes: `${hasTradeIn ? `Entrada com ${tradeInSummaryText}. ` : ''}Simulação enviada pelo WhatsApp na vitrine (${months}x · entrada ${downPaymentPercent}% · ${hasCnh ? 'com CNH' : 'sem CNH'} · ${validIncome}).`,
       });
     }
   };
@@ -678,33 +720,40 @@ export function VehicleDetailModal({
 
                 {/* Required Personal Data for Real Bank Simulation */}
                 <div className="pt-2 border-t border-zinc-800 space-y-3">
-                  <p className="text-xs font-semibold text-zinc-200">
-                    Dados obrigatórios para simulação bancária
-                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-zinc-200">
+                      Dados obrigatórios para simulação bancária
+                    </p>
+                    <span className="text-[11px] text-zinc-400">* obrigatório</span>
+                  </div>
 
                   <div>
-                    <label htmlFor="lead-name" className="block text-xs font-medium text-zinc-400 mb-1">
-                      Nome completo *
+                    <label htmlFor="lead-name" className="block text-xs font-medium text-zinc-300 mb-1">
+                      Nome completo <span className="text-red-400">*</span>
                     </label>
                     <input
                       id="lead-name"
                       type="text"
                       required
+                      aria-invalid={invalidField === 'name'}
                       ref={nameInputRef}
                       value={buyerName}
                       onChange={(e) => {
                         setBuyerName(e.target.value);
                         if (formError) setFormError(null);
+                        if (invalidField === 'name') setInvalidField(null);
                       }}
                       placeholder="Nome completo conforme documento"
-                      className="w-full px-3 py-2 text-sm bg-zinc-900 text-white placeholder:text-zinc-500 border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className={`w-full px-3 py-2 text-sm bg-zinc-900 text-white placeholder:text-zinc-500 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                        invalidField === 'name' ? 'border-red-500 ring-1 ring-red-500/40' : 'border-zinc-700'
+                      }`}
                     />
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label htmlFor="lead-phone" className="block text-xs font-medium text-zinc-400 mb-1">
-                        Telefone / WhatsApp *
+                      <label htmlFor="lead-phone" className="block text-xs font-medium text-zinc-300 mb-1">
+                        Telefone / WhatsApp <span className="text-red-400">*</span>
                       </label>
                       <input
                         id="lead-phone"
@@ -712,28 +761,46 @@ export function VehicleDetailModal({
                         type="tel"
                         inputMode="tel"
                         required
+                        aria-invalid={invalidField === 'phone'}
                         value={buyerPhone}
                         onChange={(e) => {
                           setBuyerPhone(formatPhoneInput(e.target.value));
                           if (formError) setFormError(null);
+                          if (invalidField === 'phone') setInvalidField(null);
                         }}
                         placeholder="(63) 99999-0000"
-                        className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-zinc-900 text-white placeholder:text-zinc-500 border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        className={`w-full px-3 py-2 text-sm font-mono tabular-nums bg-zinc-900 text-white placeholder:text-zinc-500 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                          invalidField === 'phone' ? 'border-red-500 ring-1 ring-red-500/40' : 'border-zinc-700'
+                        }`}
                       />
                     </div>
                     <div>
-                      <label htmlFor="modal-income" className="block text-xs font-medium text-zinc-400 mb-1">
-                        Perfil de renda
+                      <label htmlFor="modal-income" className="block text-xs font-medium text-zinc-300 mb-1">
+                        Perfil de renda (CLT / Autônomo) <span className="text-red-400">*</span>
                       </label>
                       <select
                         id="modal-income"
+                        ref={incomeSelectRef}
+                        required
+                        aria-invalid={invalidField === 'income'}
                         value={incomeProfile}
-                        onChange={(e) => setIncomeProfile(e.target.value as IncomeProfile)}
-                        className="w-full px-2.5 py-2 text-sm bg-zinc-900 text-white border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        onChange={(e) => {
+                          setIncomeProfile(e.target.value as IncomeProfile);
+                          if (formError) setFormError(null);
+                          if (invalidField === 'income') setInvalidField(null);
+                        }}
+                        className={`w-full px-2.5 py-2 text-sm bg-zinc-900 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                          incomeProfile ? 'text-white' : 'text-zinc-400'
+                        } ${
+                          invalidField === 'income' ? 'border-red-500 ring-1 ring-red-500/40' : 'border-zinc-700'
+                        }`}
                       >
+                        <option value="" disabled>
+                          Selecione (obrigatório)...
+                        </option>
                         {INCOME_OPTIONS.map((opt) => (
-                          <option key={opt} value={opt}>
-                            {opt}
+                          <option key={opt} value={opt} className="text-white bg-zinc-900">
+                            {opt === 'CLT' ? 'CLT (Carteira assinada)' : opt}
                           </option>
                         ))}
                       </select>
@@ -742,43 +809,53 @@ export function VehicleDetailModal({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label htmlFor="lead-cpf" className="block text-xs font-medium text-zinc-400 mb-1">
-                        CPF *
+                      <label htmlFor="lead-cpf" className="block text-xs font-medium text-zinc-300 mb-1">
+                        CPF <span className="text-red-400">*</span>
                       </label>
                       <input
                         id="lead-cpf"
+                        ref={cpfInputRef}
                         type="text"
                         inputMode="numeric"
                         required
+                        aria-invalid={invalidField === 'cpf'}
                         minLength={14}
                         maxLength={14}
                         value={buyerCpf}
                         onChange={(e) => {
                           setBuyerCpf(formatCPFInput(e.target.value));
                           if (formError) setFormError(null);
+                          if (invalidField === 'cpf') setInvalidField(null);
                         }}
                         placeholder="000.000.000-00"
-                        className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-zinc-900 text-white placeholder:text-zinc-500 border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        className={`w-full px-3 py-2 text-sm font-mono tabular-nums bg-zinc-900 text-white placeholder:text-zinc-500 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                          invalidField === 'cpf' ? 'border-red-500 ring-1 ring-red-500/40' : 'border-zinc-700'
+                        }`}
                       />
                     </div>
                     <div>
-                      <label htmlFor="lead-dob" className="block text-xs font-medium text-zinc-400 mb-1">
-                        Data de nascimento *
+                      <label htmlFor="lead-dob" className="block text-xs font-medium text-zinc-300 mb-1">
+                        Data de nascimento <span className="text-red-400">*</span>
                       </label>
                       <input
                         id="lead-dob"
+                        ref={dobInputRef}
                         type="text"
                         inputMode="numeric"
                         required
+                        aria-invalid={invalidField === 'dob'}
                         minLength={10}
                         maxLength={10}
                         value={buyerBirthDate}
                         onChange={(e) => {
                           setBuyerBirthDate(formatDateInput(e.target.value));
                           if (formError) setFormError(null);
+                          if (invalidField === 'dob') setInvalidField(null);
                         }}
                         placeholder="DD/MM/AAAA"
-                        className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-zinc-900 text-white placeholder:text-zinc-500 border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        className={`w-full px-3 py-2 text-sm font-mono tabular-nums bg-zinc-900 text-white placeholder:text-zinc-500 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                          invalidField === 'dob' ? 'border-red-500 ring-1 ring-red-500/40' : 'border-zinc-700'
+                        }`}
                       />
                     </div>
                   </div>
@@ -848,6 +925,7 @@ export function VehicleDetailModal({
                           </span>
                           <input
                             id="modal-trade-value"
+                            ref={tradeInInputRef}
                             type="number"
                             inputMode="numeric"
                             min={1000}
@@ -856,9 +934,12 @@ export function VehicleDetailModal({
                             onChange={(e) => {
                               setTradeInValue(e.target.value);
                               if (formError) setFormError(null);
+                              if (invalidField === 'tradeIn') setInvalidField(null);
                             }}
                             placeholder={tradeInKind === 'Moto' ? 'Ex.: 15000' : 'Ex.: 35000'}
-                            className="w-full pl-9 pr-3 py-2 text-sm font-mono tabular-nums font-semibold bg-zinc-950 text-white placeholder:text-zinc-500 border border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            className={`w-full pl-9 pr-3 py-2 text-sm font-mono tabular-nums font-semibold bg-zinc-950 text-white placeholder:text-zinc-500 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                              invalidField === 'tradeIn' ? 'border-red-500 ring-1 ring-red-500/40' : 'border-zinc-700'
+                            }`}
                           />
                         </div>
                       </div>

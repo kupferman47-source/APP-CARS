@@ -3,12 +3,12 @@ import type { BrokerProfile, BuyerLead, SellerProspect, Vehicle } from '../types
 export const HERO_IMAGE_PATH = '/src/assets/images/hero_suv_showroom_1795911859684.jpg';
 
 export const PARTNER_BANKS_LIST = [
+  'Banco BV',
   'Banco Bradesco',
-  'Omni',
-  'Santander',
-  'BV',
-  'Itaú',
   'Banco Pan',
+  'Banco Santander',
+  'Banco Itaú',
+  'Banco Omni',
 ] as const;
 
 export const INITIAL_BROKER_PROFILE: BrokerProfile = {
@@ -19,7 +19,7 @@ export const INITIAL_BROKER_PROFILE: BrokerProfile = {
   city: 'Paraíso-TO e Vale do Araguaia',
   defaultCommissionType: 'percent',
   defaultCommissionValue: 5,
-  partnerBanks: 'Banco Bradesco, Omni, Santander, BV, Itaú e Banco Pan',
+  partnerBanks: 'Banco BV, Banco Bradesco, Banco Pan, Banco Santander, Banco Itaú e Banco Omni',
   panelPin: '320810',
 };
 

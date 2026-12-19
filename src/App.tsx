@@ -29,6 +29,7 @@ import { SellerIntakeView } from './components/SellerIntakeView';
 import { FinancingView } from './components/FinancingView';
 import { BrokerPanelView } from './components/BrokerPanelView';
 import { StandaloneCatalogView } from './components/StandaloneCatalogView';
+import { VipWelcomeModal } from './components/VipLeadCapture';
 import { downloadBrokerVCard } from './utils/formatters';
 import { identifyCatalogPhotosVisually } from './utils/catalogPhotoVision';
 import {
@@ -926,6 +927,7 @@ export default function App() {
           profile={profile}
           onSelectVehicle={handleSelectVehicle}
           onEnsureVehiclePhotos={handleEnsureVehiclePhotos}
+          onCreateLead={handleCreateLead}
         />
         <VehicleDetailModal
           vehicle={selectedVehicle}
@@ -933,6 +935,12 @@ export default function App() {
           onClose={() => handleSelectVehicle(null)}
           onCreateLead={handleCreateLead}
           onEnsureVehiclePhotos={handleEnsureVehiclePhotos}
+        />
+        <VipWelcomeModal
+          profile={profile}
+          enabled={!selectedVehicle}
+          channel="lista_vip_catalogo"
+          onCreateLead={handleCreateLead}
         />
       </>
     );
@@ -952,8 +960,7 @@ export default function App() {
             vehicles={vehicles}
             profile={profile}
             onSelectVehicle={handleSelectVehicle}
-            onEnsureVehiclePhotos={handleEnsureVehiclePhotos}
-            onUpdateCatalogPhotos={handleUpdateCatalogPhotos}
+            onCreateLead={handleCreateLead}
             onNavigate={handleNavigate}
           />
         )}
@@ -1064,6 +1071,13 @@ export default function App() {
         onClose={() => handleSelectVehicle(null)}
         onCreateLead={handleCreateLead}
         onEnsureVehiclePhotos={handleEnsureVehiclePhotos}
+      />
+
+      <VipWelcomeModal
+        profile={profile}
+        enabled={activeSection === 'vitrine' && !selectedVehicle}
+        channel="lista_vip_vitrine"
+        onCreateLead={handleCreateLead}
       />
     </div>
   );

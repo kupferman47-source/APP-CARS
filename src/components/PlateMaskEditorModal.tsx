@@ -1,11 +1,24 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
-import { Check, Loader2, RotateCcw, Shield, Sparkles, Undo2, X } from 'lucide-react';
+import {
+  Check,
+  Crosshair,
+  Hand,
+  Loader2,
+  RotateCcw,
+  Shield,
+  Sparkles,
+  Undo2,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import type { VehiclePhoto } from '../types';
 import {
+  DEFAULT_PLATE_BRAND_HEADER,
+  DEFAULT_PLATE_HANDLE,
   detectSensitivePhotoRegions,
   drawBrandedPlateStamp,
   drawPerspectivePlateStamp,
-  formatPlateWhatsapp,
   type QuadPoint,
 } from '../utils/photoPrivacy';
 
@@ -68,28 +81,43 @@ function padQuadPixels(
 export function PlateMaskEditorModal({
   photo,
   vehicleTitle,
-  brokerWhatsapp,
   onSave,
   onRestoreOriginal,
   onClose,
 }: PlateMaskEditorModalProps) {
-  const platePhoneText = formatPlateWhatsapp(brokerWhatsapp);
+  const plateMainText = DEFAULT_PLATE_HANDLE;
+  const plateHeaderText = DEFAULT_PLATE_BRAND_HEADER;
   const sourceUrl = photo.originalDataUrl || photo.dataUrl;
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const panOriginRef = useRef<{
+    clientX: number;
+    clientY: number;
+    scrollLeft: number;
+    scrollTop: number;
+  } | null>(null);
 
   const [maskMode, setMaskMode] = useState<MaskMode>('solid');
   const [rects, setRects] = useState<MaskRect[]>([]);
   const [draftRect, setDraftRect] = useState<MaskRect | null>(null);
   const [startPoint, setStartPoint] = useState<QuadPoint | null>(null);
   const [dragCorner, setDragCorner] = useState<DragCornerState | null>(null);
-  const [displaySize, setDisplaySize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [baseSize, setBaseSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [zoom, setZoom] = useState<number>(1);
+  const [interactionTool, setInteractionTool] = useState<'draw' | 'pan'>('draw');
+  const [isPanning, setIsPanning] = useState(false);
   const [imgLoaded, setImgLoaded] = useState(false);
   const [isDetecting, setIsDetecting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const displaySize = {
+    w: Math.round(baseSize.w * zoom),
+    h: Math.round(baseSize.h * zoom),
+  };
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -99,27 +127,75 @@ export function PlateMaskEditorModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
-  const syncDisplaySize = useCallback(() => {
+  const computeBaseSize = useCallback(() => {
     const img = imgRef.current;
-    if (!img) return;
-    const w = Math.round(img.clientWidth);
-    const h = Math.round(img.clientHeight);
-    if (w > 0 && h > 0) {
-      setDisplaySize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
-    }
+    const viewport = viewportRef.current;
+    if (!img || !img.naturalWidth || !img.naturalHeight || !viewport) return;
+    const availW = Math.max(240, viewport.clientWidth - 16);
+    const availH = Math.max(220, Math.min(Math.round(window.innerHeight * 0.52), 480));
+    const scale = Math.min(availW / img.naturalWidth, availH / img.naturalHeight);
+    const w = Math.max(120, Math.round(img.naturalWidth * scale));
+    const h = Math.max(120, Math.round(img.naturalHeight * scale));
+    setBaseSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
   }, []);
 
   useEffect(() => {
     const img = imgRef.current;
+    const viewport = viewportRef.current;
     if (!img) return;
     if (img.complete && img.naturalWidth > 0) {
       setImgLoaded(true);
     }
-    syncDisplaySize();
-    const observer = new ResizeObserver(syncDisplaySize);
-    observer.observe(img);
+    computeBaseSize();
+    if (!viewport) return;
+    const observer = new ResizeObserver(computeBaseSize);
+    observer.observe(viewport);
     return () => observer.disconnect();
-  }, [syncDisplaySize, imgLoaded]);
+  }, [computeBaseSize, imgLoaded]);
+
+  const applyZoom = useCallback(
+    (nextRawZoom: number) => {
+      const clampedZoom = Math.min(4, Math.max(1, Math.round(nextRawZoom * 100) / 100));
+      const viewport = viewportRef.current;
+      let focusX = 0.5;
+      let focusY = 0.5;
+
+      if (viewport && baseSize.w > 0 && baseSize.h > 0) {
+        if (zoom === 1 && clampedZoom > 1 && rects.length > 0) {
+          // Zoom straight toward the latest marked plate so the broker can fine-tune immediately
+          const latest = rects[rects.length - 1];
+          focusX = Math.min(1, Math.max(0, latest.x + latest.w / 2));
+          focusY = Math.min(1, Math.max(0, latest.y + latest.h / 2));
+        } else if (zoom > 1) {
+          const prevW = baseSize.w * zoom;
+          const prevH = baseSize.h * zoom;
+          focusX = Math.min(
+            1,
+            Math.max(0, (viewport.scrollLeft + viewport.clientWidth / 2 - 8) / prevW)
+          );
+          focusY = Math.min(
+            1,
+            Math.max(0, (viewport.scrollTop + viewport.clientHeight / 2 - 8) / prevH)
+          );
+        }
+      }
+
+      setZoom(clampedZoom);
+      if (clampedZoom <= 1) {
+        setInteractionTool('draw');
+      }
+
+      window.requestAnimationFrame(() => {
+        const vp = viewportRef.current;
+        if (!vp || baseSize.w <= 0 || baseSize.h <= 0) return;
+        const nextW = baseSize.w * clampedZoom;
+        const nextH = baseSize.h * clampedZoom;
+        vp.scrollLeft = Math.max(0, Math.round(focusX * nextW - vp.clientWidth / 2 + 8));
+        vp.scrollTop = Math.max(0, Math.round(focusY * nextH - vp.clientHeight / 2 + 8));
+      });
+    },
+    [baseSize.h, baseSize.w, rects, zoom]
+  );
 
   // Render live 3D perspective preview onto overlay canvas whenever masks or size change
   useEffect(() => {
@@ -158,14 +234,14 @@ export function PlateMaskEditorModal({
           const ok = drawPerspectivePlateStamp(
             ctx,
             padQuadPixels(quad, 1.5),
-            platePhoneText,
-            'Daniel'
+            plateMainText,
+            plateHeaderText
           );
           if (!ok && rw >= 6 && rh >= 6) {
-            drawBrandedPlateStamp(ctx, rx, ry, rw, rh, platePhoneText, 'Daniel');
+            drawBrandedPlateStamp(ctx, rx, ry, rw, rh, plateMainText, plateHeaderText);
           }
         } else if (rw >= 6 && rh >= 6) {
-          drawBrandedPlateStamp(ctx, rx, ry, rw, rh, platePhoneText, 'Daniel');
+          drawBrandedPlateStamp(ctx, rx, ry, rw, rh, plateMainText, plateHeaderText);
         }
       } else if (rw >= 4 && rh >= 4) {
         const temp = document.createElement('canvas');
@@ -190,7 +266,7 @@ export function PlateMaskEditorModal({
         }
       }
     }
-  }, [rects, draftRect, displaySize, imgLoaded, platePhoneText]);
+  }, [rects, draftRect, displaySize.w, displaySize.h, imgLoaded, plateMainText, plateHeaderText]);
 
   const getRelativePoint = (e: PointerEvent<Element>): QuadPoint => {
     const el = containerRef.current;
@@ -214,6 +290,20 @@ export function PlateMaskEditorModal({
   };
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (interactionTool === 'pan' && zoom > 1) {
+      const vp = viewportRef.current;
+      if (!vp) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      panOriginRef.current = {
+        clientX: e.clientX,
+        clientY: e.clientY,
+        scrollLeft: vp.scrollLeft,
+        scrollTop: vp.scrollTop,
+      };
+      setIsPanning(true);
+      return;
+    }
+
     e.currentTarget.setPointerCapture(e.pointerId);
     const pt = getRelativePoint(e);
     setStartPoint(pt);
@@ -223,6 +313,17 @@ export function PlateMaskEditorModal({
   };
 
   const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (panOriginRef.current) {
+      const vp = viewportRef.current;
+      if (vp) {
+        const dx = e.clientX - panOriginRef.current.clientX;
+        const dy = e.clientY - panOriginRef.current.clientY;
+        vp.scrollLeft = panOriginRef.current.scrollLeft - dx;
+        vp.scrollTop = panOriginRef.current.scrollTop - dy;
+      }
+      return;
+    }
+
     if (dragCorner) {
       const pt = getRelativePoint(e);
       setRects((prev) =>
@@ -254,7 +355,7 @@ export function PlateMaskEditorModal({
     const w = Math.abs(pt.x - startPoint.x);
     const h = Math.abs(pt.y - startPoint.y);
     const corners: [QuadPoint, QuadPoint, QuadPoint, QuadPoint] | undefined =
-      maskMode === 'solid' && w > 0.015 && h > 0.015
+      maskMode === 'solid' && w > 0.008 && h > 0.008
         ? [
             { x, y },
             { x: x + w, y },
@@ -266,11 +367,16 @@ export function PlateMaskEditorModal({
   };
 
   const handlePointerUp = () => {
+    if (panOriginRef.current) {
+      panOriginRef.current = null;
+      setIsPanning(false);
+      return;
+    }
     if (dragCorner) {
       setDragCorner(null);
       return;
     }
-    if (draftRect && draftRect.w > 0.015 && draftRect.h > 0.015) {
+    if (draftRect && draftRect.w > 0.008 && draftRect.h > 0.008) {
       const finalizedRect: MaskRect =
         draftRect.mode === 'solid' && !draftRect.corners
           ? {
@@ -405,14 +511,14 @@ export function PlateMaskEditorModal({
             const ok = drawPerspectivePlateStamp(
               ctx,
               padQuadPixels(quad, 2),
-              platePhoneText,
-              'Daniel'
+              plateMainText,
+              plateHeaderText
             );
             if (!ok) {
-              drawBrandedPlateStamp(ctx, rx, ry, rw, rh, platePhoneText, 'Daniel');
+              drawBrandedPlateStamp(ctx, rx, ry, rw, rh, plateMainText, plateHeaderText);
             }
           } else {
-            drawBrandedPlateStamp(ctx, rx, ry, rw, rh, platePhoneText, 'Daniel');
+            drawBrandedPlateStamp(ctx, rx, ry, rw, rh, plateMainText, plateHeaderText);
           }
         } else {
           const temp = document.createElement('canvas');
@@ -460,7 +566,7 @@ export function PlateMaskEditorModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl bg-[#121215] rounded-t-2xl sm:rounded-xl border border-zinc-800 shadow-2xl overflow-hidden max-h-[94dvh] flex flex-col"
+        className="w-full max-w-4xl bg-[#121215] rounded-t-2xl sm:rounded-xl border border-zinc-800 shadow-2xl overflow-hidden max-h-[94dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -508,7 +614,7 @@ export function PlateMaskEditorModal({
                     : 'text-zinc-400 hover:text-white'
                 }`}
               >
-                Placa Daniel ({platePhoneText})
+                Placa {plateMainText}
               </button>
             </div>
 
@@ -527,18 +633,116 @@ export function PlateMaskEditorModal({
             </button>
           </div>
 
+          {/* Precision Zoom & Pan Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2 rounded-lg bg-zinc-900/90 border border-zinc-800">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[11px] font-semibold text-zinc-400 mr-1">Zoom:</span>
+              <button
+                type="button"
+                disabled={zoom <= 1}
+                onClick={() => applyZoom(zoom - 0.5)}
+                aria-label="Diminuir zoom"
+                className="w-8 h-8 rounded-md bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-white flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <ZoomOut className="w-4 h-4" />
+              </button>
+              <input
+                type="range"
+                aria-label="Ajustar zoom da imagem"
+                min={1}
+                max={4}
+                step={0.25}
+                value={zoom}
+                onChange={(e) => applyZoom(Number(e.target.value))}
+                className="w-24 sm:w-32 accent-blue-500 cursor-pointer"
+              />
+              <button
+                type="button"
+                disabled={zoom >= 4}
+                onClick={() => applyZoom(zoom + 0.5)}
+                aria-label="Aumentar zoom"
+                className="w-8 h-8 rounded-md bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-white flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <ZoomIn className="w-4 h-4" />
+              </button>
+              <span className="font-mono tabular-nums text-xs font-bold text-white min-w-[42px] text-center">
+                {Math.round(zoom * 100)}%
+              </span>
+              {zoom > 1 && (
+                <button
+                  type="button"
+                  onClick={() => applyZoom(1)}
+                  className="px-2 py-1 text-[11px] font-semibold text-zinc-300 hover:text-white bg-zinc-800 hover:bg-zinc-700 rounded-md transition-colors cursor-pointer"
+                >
+                  100%
+                </button>
+              )}
+            </div>
+
+            {zoom > 1 && (
+              <div className="inline-flex items-center gap-1 p-0.5 bg-zinc-950 border border-zinc-800 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => setInteractionTool('draw')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
+                    interactionTool === 'draw'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                  Marcar placa
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInteractionTool('pan')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
+                    interactionTool === 'pan'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  <Hand className="w-3.5 h-3.5" />
+                  Mover foto
+                </button>
+              </div>
+            )}
+          </div>
+
           <p className="text-[11px] text-zinc-400">
-            Arraste sobre a placa ou ajuste os 4 cantos brancos para encaixar exatamente no ângulo do para-choque.
+            {zoom > 1
+              ? interactionTool === 'pan'
+                ? 'Arraste a foto para centralizar a placa. Depois toque em "Marcar placa" para cobrir ou ajustar os 4 cantos.'
+                : 'Com o zoom ativo, arraste sobre a placa ou puxe os 4 cantos brancos com precisão. Use "Mover foto" se quiser deslocar a imagem.'
+              : 'Use o zoom (+) para aproximar bem a placa, arraste sobre ela ou ajuste os 4 cantos brancos para encaixar certinho.'}
           </p>
 
-          <div className="flex justify-center bg-slate-950 rounded-xl overflow-hidden p-2">
+          <div
+            ref={viewportRef}
+            className={`bg-slate-950 rounded-xl border border-zinc-800/80 max-h-[54vh] overflow-auto p-2 ${
+              zoom <= 1 ? 'flex justify-center' : ''
+            }`}
+          >
             <div
               ref={containerRef}
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerUp}
-              className="relative inline-block max-w-full select-none touch-none cursor-crosshair"
+              style={
+                displaySize.w > 0 && displaySize.h > 0
+                  ? { width: `${displaySize.w}px`, height: `${displaySize.h}px` }
+                  : undefined
+              }
+              className={`relative shrink-0 select-none touch-none ${
+                zoom > 1 ? 'mx-auto' : 'inline-block max-w-full'
+              } ${
+                interactionTool === 'pan' && zoom > 1
+                  ? isPanning
+                    ? 'cursor-grabbing'
+                    : 'cursor-grab'
+                  : 'cursor-crosshair'
+              }`}
             >
               <img
                 ref={imgRef}
@@ -548,9 +752,13 @@ export function PlateMaskEditorModal({
                 crossOrigin="anonymous"
                 onLoad={() => {
                   setImgLoaded(true);
-                  syncDisplaySize();
+                  computeBaseSize();
                 }}
-                className="block max-h-[50vh] w-auto max-w-full object-contain pointer-events-none select-none"
+                className={`block pointer-events-none select-none ${
+                  displaySize.w > 0 && displaySize.h > 0
+                    ? 'w-full h-full object-fill'
+                    : 'max-h-[50vh] w-auto max-w-full object-contain'
+                }`}
               />
               <canvas
                 ref={previewCanvasRef}
@@ -588,7 +796,7 @@ export function PlateMaskEditorModal({
                                 key={cIdx}
                                 cx={corner.x * displaySize.w}
                                 cy={corner.y * displaySize.h}
-                                r={6}
+                                r={7}
                                 fill="#FFFFFF"
                                 stroke="#059669"
                                 strokeWidth={2.5}

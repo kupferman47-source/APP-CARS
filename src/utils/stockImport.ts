@@ -331,9 +331,7 @@ async function applyDanielPlateStampToPhotos(
       dataIndices.map((idx) => ({
         sourceUrl: photos[idx].dataUrl,
         label: photos[idx].label,
-      })),
-      whatsappNumber,
-      'Daniel'
+      }))
     );
 
     const updated = [...photos];
