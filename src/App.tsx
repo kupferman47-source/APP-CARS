@@ -292,6 +292,8 @@ export default function App() {
   const vehiclesRef = useRef<Vehicle[]>(vehicles);
   vehiclesRef.current = vehicles;
   const hasMutatedVehiclesRef = useRef(false);
+  const hasHydratedVehiclesRef = useRef(false);
+  const cloudVehiclesLoadedRef = useRef(false);
   const isHydratingIdbRef = useRef<boolean>((() => {
     try {
       return localStorage.getItem(STORAGE_KEYS.vehicles) === IDB_SENTINEL;
@@ -304,43 +306,37 @@ export default function App() {
   const deletedLeadIdsRef = useRef<Set<string>>(new Set());
 
   const persistVehiclesLocally = (list: Vehicle[]) => {
-    // Avoid RangeError: Invalid string length when 100+ HD vehicles exceed JS/localStorage string limits
-    if (estimateVehiclesPayloadChars(list) > 3_200_000) {
-      saveVehiclesToIdb(list)
-        .then(() => {
-          try {
-            localStorage.removeItem(STORAGE_KEYS.vehicles);
-            localStorage.setItem(STORAGE_KEYS.vehicles, IDB_SENTINEL);
-          } catch {
-            // Ignore sentinel error
-          }
-        })
-        .catch(() => {
-          // Ignore IDB error
-        });
+    // Always store full stock in IndexedDB so mobile browsers (iOS Safari / Android Chrome)
+    // keep all 100+ cars cached reliably even when localStorage overflows or clears.
+    saveVehiclesToIdb(list).catch(() => {
+      // Ignore IDB error
+    });
+
+    // Avoid RangeError / iOS Safari 5MB localStorage quota overflow
+    if (estimateVehiclesPayloadChars(list) > 1_400_000) {
+      try {
+        localStorage.removeItem(STORAGE_KEYS.vehicles);
+        localStorage.setItem(STORAGE_KEYS.vehicles, IDB_SENTINEL);
+      } catch {
+        // Ignore sentinel error
+      }
       return;
     }
 
     try {
       localStorage.setItem(STORAGE_KEYS.vehicles, JSON.stringify(list));
     } catch {
-      saveVehiclesToIdb(list)
-        .then(() => {
-          try {
-            localStorage.removeItem(STORAGE_KEYS.vehicles);
-            localStorage.setItem(STORAGE_KEYS.vehicles, IDB_SENTINEL);
-          } catch {
-            // Ignore sentinel error
-          }
-        })
-        .catch(() => {
-          // Ignore storage quota errors
-        });
+      try {
+        localStorage.removeItem(STORAGE_KEYS.vehicles);
+        localStorage.setItem(STORAGE_KEYS.vehicles, IDB_SENTINEL);
+      } catch {
+        // Ignore storage quota errors
+      }
     }
   };
 
   useEffect(() => {
-    if (isHydratingIdbRef.current) return;
+    if (isHydratingIdbRef.current || !hasHydratedVehiclesRef.current) return;
     persistVehiclesLocally(vehicles);
   }, [vehicles]);
 
@@ -365,17 +361,62 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
+    let cloudFetchInFlight = false;
+
+    const applyCloudVehicles = (cloudVehicles: Vehicle[], baseLocal: Vehicle[]) => {
+      const cloudNormalized = cloudVehicles.map(normalizeVehicle);
+      const cloudMap = new Map(cloudNormalized.map((v) => [v.id, v]));
+      const merged = mergeVehiclesPreservingGalleries(cloudNormalized, baseLocal);
+
+      cloudVehiclesLoadedRef.current = true;
+      hasHydratedVehiclesRef.current = true;
+      setVehicles(merged);
+
+      const missingOrIncomplete = merged.filter((v) => {
+        const inCloud = cloudMap.get(v.id);
+        if (!inCloud) return true;
+        const localHasFullGallery = (v.photos?.length ?? 0) > 1;
+        const cloudMissingFullGallery = !inCloud.hasCloudGallery && (inCloud.photos?.length ?? 0) <= 1;
+        const cloudNeedsQualityUpgrade =
+          (inCloud.cloudPhotoQuality ?? 1) < CLOUD_PHOTO_QUALITY_VERSION &&
+          hasUpgradableLocalPhotos(v);
+        return (localHasFullGallery && cloudMissingFullGallery) || cloudNeedsQualityUpgrade;
+      });
+
+      setPendingCloudSyncCount(missingOrIncomplete.length);
+    };
+
+    async function fetchCloudVehiclesOnce(baseLocal: Vehicle[]) {
+      if (cloudFetchInFlight || cloudVehiclesLoadedRef.current) return;
+      cloudFetchInFlight = true;
+      try {
+        const cloudVehicles = await loadCloudVehicles();
+        if (!active) return;
+        const latestLocal =
+          vehiclesRef.current.length > baseLocal.length ? vehiclesRef.current : baseLocal;
+        if (cloudVehicles && cloudVehicles.length > 0) {
+          applyCloudVehicles(cloudVehicles, latestLocal);
+        } else {
+          setPendingCloudSyncCount(latestLocal.length);
+        }
+      } catch {
+        // Keep cached IDB / current list and allow retry on reconnect
+      } finally {
+        cloudFetchInFlight = false;
+      }
+    }
 
     async function bootstrapVehiclesSync() {
-      // 1. Hydrate IndexedDB FIRST so imported 100+ stocks are never lost before cloud merge
+      // 1. Hydrate IndexedDB FIRST so cached 100+ stocks appear immediately on mobile & never revert to 17 demo cars
       let localList = vehiclesRef.current.map(normalizeVehicle);
       try {
         const idbSaved = await loadVehiclesFromIdb();
         if (idbSaved && idbSaved.length > 0 && !hasMutatedVehiclesRef.current) {
           const normalizedIdb = idbSaved.map(normalizeVehicle);
-          if (isHydratingIdbRef.current || normalizedIdb.length > localList.length) {
+          if (isHydratingIdbRef.current || normalizedIdb.length >= localList.length) {
             localList = normalizedIdb;
             if (active) {
+              hasHydratedVehiclesRef.current = true;
               setVehicles(localList);
             }
           }
@@ -386,41 +427,25 @@ export default function App() {
         isHydratingIdbRef.current = false;
       }
 
-      // 2. Single one-time getDocs read of Cloud Firestore vehicles (avoids doubling reads with onSnapshot)
-      let cloudVehicles: Vehicle[] | null = null;
-      try {
-        cloudVehicles = await loadCloudVehicles();
-      } catch {
-        cloudVehicles = null;
-      }
-      if (!active) return;
+      // 2. Fetch Cloud Firestore vehicles with automatic retry on transient mobile network glitches
+      await fetchCloudVehiclesOnce(localList);
 
-      const latestLocal = vehiclesRef.current.length > localList.length ? vehiclesRef.current : localList;
-      if (cloudVehicles && cloudVehicles.length > 0) {
-        const cloudNormalized = cloudVehicles.map(normalizeVehicle);
-        const cloudMap = new Map(cloudNormalized.map((v) => [v.id, v]));
-        const merged = mergeVehiclesPreservingGalleries(cloudNormalized, latestLocal);
-
-        setVehicles(merged);
-
-        const missingOrIncomplete = merged.filter((v) => {
-          const inCloud = cloudMap.get(v.id);
-          if (!inCloud) return true;
-          const localHasFullGallery = (v.photos?.length ?? 0) > 1;
-          const cloudMissingFullGallery = !inCloud.hasCloudGallery && (inCloud.photos?.length ?? 0) <= 1;
-          const cloudNeedsQualityUpgrade =
-            (inCloud.cloudPhotoQuality ?? 1) < CLOUD_PHOTO_QUALITY_VERSION &&
-            hasUpgradableLocalPhotos(v);
-          return (localHasFullGallery && cloudMissingFullGallery) || cloudNeedsQualityUpgrade;
-        });
-
-        setPendingCloudSyncCount(missingOrIncomplete.length);
-      } else {
-        setPendingCloudSyncCount(latestLocal.length);
+      if (active) {
+        hasHydratedVehiclesRef.current = true;
       }
     }
 
     void bootstrapVehiclesSync();
+
+    // If initial mobile cloud fetch failed (e.g., 4G drop or waking background tab), retry once when back online/visible
+    const retryCloudIfNeeded = () => {
+      if (!active || cloudVehiclesLoadedRef.current) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void fetchCloudVehiclesOnce(vehiclesRef.current);
+    };
+
+    window.addEventListener('online', retryCloudIfNeeded);
+    document.addEventListener('visibilitychange', retryCloudIfNeeded);
 
     void loadCloudProfile().then((prof) => {
       if (!active) return;
@@ -435,6 +460,8 @@ export default function App() {
 
     return () => {
       active = false;
+      window.removeEventListener('online', retryCloudIfNeeded);
+      document.removeEventListener('visibilitychange', retryCloudIfNeeded);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

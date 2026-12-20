@@ -10,6 +10,7 @@ import {
 export interface InstagramPhotoItem {
   url: string;
   label: string;
+  slotId?: string;
 }
 
 export type InstagramFormat = 'carousel_1080' | 'stories_1920';
@@ -34,6 +35,7 @@ export function getPublicVehiclePhotos(vehicle: Vehicle): InstagramPhotoItem[] {
         items.push({
           url: photo.dataUrl,
           label: photo.label || 'Foto do veículo',
+          slotId: photo.slotId,
         });
       }
     }
@@ -42,7 +44,8 @@ export function getPublicVehiclePhotos(vehicle: Vehicle): InstagramPhotoItem[] {
   if (items.length === 0 && typeof vehicle.imageUrl === 'string' && vehicle.imageUrl) {
     items.push({
       url: vehicle.imageUrl,
-      label: 'Foto principal',
+      label: vehicle.coverLabel || 'Foto principal',
+      slotId: vehicle.coverSlotId,
     });
   }
 
@@ -925,28 +928,72 @@ export async function buildInstagramPostFiles(params: {
 export function pickLateralVehiclePhoto(vehicle: Vehicle): InstagramPhotoItem | null {
   const photos = getPublicVehiclePhotos(vehicle);
   if (photos.length === 0) return null;
+  if (photos.length === 1) return photos[0];
 
-  const isNonLateralDetail = (text: string) =>
-    /painel|banco|volante|velocimetro|velocímetro|km|motor|porta-malas|frente reta|traseira reta/i.test(
-      text
+  const getMeta = (p: InstagramPhotoItem) => `${p.slotId || ''} ${p.label || ''}`.toLowerCase();
+
+  const isInteriorOrDetail = (meta: string) =>
+    /painel|banco|volante|veloc[ií]metro|od[oô]metro|hod[oô]metro|\bkm\b|motor|porta-malas|interior|console|multim[ií]dia|roda|pneu|chassi|etiqueta|chave/i.test(
+      meta
     );
 
-  // 1. Explicit lateral / side / profile label
+  const isStraightFront = (meta: string) =>
+    /frente-reta|frente\s+reta|moto-frente|dianteira-reta|\bfrontal\b|\bfarol\b|\bfrente\b/i.test(
+      meta
+    );
+
+  const isStraightRear = (meta: string) =>
+    /traseira-reta|traseira\s+reta|rabeta/i.test(meta);
+
+  // 1. Explicit lateral / side / profile angle (cars & motos)
   const explicitLateral = photos.find((p) => {
-    const label = p.label || '';
-    return /\b(lateral|lado|perfil|side)\b/i.test(label) && !isNonLateralDetail(label);
+    const meta = getMeta(p);
+    return (
+      /(lateral|lado|perfil|\bside\b)/i.test(meta) &&
+      !isInteriorOrDetail(meta) &&
+      !isStraightFront(meta)
+    );
   });
   if (explicitLateral) return explicitLateral;
 
-  // 2. Diagonal 3/4 angles (show the side profile clearly); prefer secondary 3/4 exterior angle first
-  const threeQuarter =
-    photos.find((p, idx) => idx > 0 && /(3\/4|dianteira|traseira)/i.test(p.label || '') && !isNonLateralDetail(p.label || '')) ||
-    photos.find((p) => /(3\/4)/i.test(p.label || '') && !isNonLateralDetail(p.label || ''));
-  if (threeQuarter) return threeQuarter;
+  // 2. Side-showing 3/4 angles (prefer non-front / secondary 3/4 angles first so we avoid front-only shots)
+  const sideThreeQuarter =
+    photos.find((p, idx) => {
+      const meta = getMeta(p);
+      return (
+        idx > 0 &&
+        /(3\/4|traseira-direita|traseira-esquerda|dianteira-direita|dianteira-esquerda)/i.test(meta) &&
+        !isInteriorOrDetail(meta) &&
+        !isStraightFront(meta) &&
+        !isStraightRear(meta)
+      );
+    }) ||
+    photos.find((p) => {
+      const meta = getMeta(p);
+      return (
+        /(traseira-direita|traseira-esquerda|dianteira-direita|3\/4)/i.test(meta) &&
+        !isInteriorOrDetail(meta) &&
+        !isStraightFront(meta) &&
+        !isStraightRear(meta)
+      );
+    });
+  if (sideThreeQuarter) return sideThreeQuarter;
 
-  // 3. Secondary exterior photo (often side profile in multi-photo imports), else first exterior photo
-  const secondaryExterior = photos.find((p, idx) => idx > 0 && !isNonLateralDetail(p.label || ''));
-  return secondaryExterior || photos[0];
+  // 3. Multi-photo imports with generic labels ("Foto 2", "Foto 3", etc.):
+  //    Photo 0 is typically the front cover — pick the first non-front, non-interior exterior angle (usually Foto 2 = side profile)
+  const secondarySideCandidate = photos.find((p, idx) => {
+    if (idx === 0) return false;
+    const meta = getMeta(p);
+    return !isInteriorOrDetail(meta) && !isStraightFront(meta) && !isStraightRear(meta);
+  });
+  if (secondarySideCandidate) return secondarySideCandidate;
+
+  // 4. Any non-front, non-interior exterior photo
+  const anyNonFront = photos.find((p) => {
+    const meta = getMeta(p);
+    return !isInteriorOrDetail(meta) && !isStraightFront(meta);
+  });
+  return anyNonFront || photos[1] || photos[0];
 }
 
 export async function renderStatusLateralCardCanvas(
@@ -1124,6 +1171,70 @@ export async function buildStatusLateralImageFile(params: {
     type: 'image/jpeg',
   });
   return { file, dataUrl, usedPhotoUrl };
+}
+
+export async function buildBatchWhatsAppStatusZip(params: {
+  vehicles: Vehicle[];
+  profile: BrokerProfile;
+  onEnsureVehiclePhotos?: (vehicleId: string) => void | Promise<unknown>;
+  onProgress?: (done: number, total: number, currentTitle: string) => void;
+}): Promise<{ zipBlob: Blob; zipFileName: string; files: File[]; count: number }> {
+  const { vehicles, profile, onEnsureVehiclePhotos, onProgress } = params;
+  const zip = new JSZip();
+  const files: File[] = [];
+  const total = vehicles.length;
+
+  for (let i = 0; i < total; i++) {
+    let v = vehicles[i];
+    const title = `${v.brand} ${v.model} ${v.year}`.trim();
+    onProgress?.(i, total, title);
+
+    // Hydrate cloud gallery so we can pick the true side/lateral photo (not just the front cover)
+    if (
+      onEnsureVehiclePhotos &&
+      !v.cloudGalleryLoaded &&
+      (v.hasCloudGallery || (v.photos?.length ?? 0) <= 1)
+    ) {
+      try {
+        const hydrated = await onEnsureVehiclePhotos(v.id);
+        if (hydrated && typeof hydrated === 'object' && 'id' in hydrated) {
+          v = hydrated as Vehicle;
+        }
+      } catch {
+        // Proceed with available photos if cloud hydration fails
+      }
+    }
+
+    const sidePhoto = pickLateralVehiclePhoto(v);
+    const chosenUrl = sidePhoto?.url || v.imageUrl;
+    if (!chosenUrl) continue;
+
+    try {
+      const built = await buildStatusLateralImageFile({
+        vehicle: v,
+        profile,
+        photoUrl: chosenUrl,
+      });
+      const num = String(files.length + 1).padStart(3, '0');
+      const slug = slugifyFileName(`${v.brand}-${v.model}-${v.year}`) || `veiculo-${num}`;
+      const fileName = `${num}-${slug}-status-lateral.jpg`;
+      const numberedFile = new File([built.file], fileName, { type: 'image/jpeg' });
+      files.push(numberedFile);
+      zip.file(fileName, numberedFile);
+    } catch {
+      // Skip unreadable image without aborting the batch
+    }
+
+    // Yield briefly to keep mobile UI responsive during large batches
+    if (i > 0 && i % 3 === 0) {
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  }
+
+  onProgress?.(total, total, 'Compactando arquivos...');
+  const zipBlob = await zip.generateAsync({ type: 'blob' });
+  const zipFileName = `status-whatsapp-lateral-${files.length}-veiculos.zip`;
+  return { zipBlob, zipFileName, files, count: files.length };
 }
 
 export interface PickerFileWritable {

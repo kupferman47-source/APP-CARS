@@ -99,8 +99,10 @@ import {
 } from '../utils/firebaseSync';
 import { buildVehicleCatalogPdf } from '../utils/catalogPdf';
 import {
+  buildBatchWhatsAppStatusZip,
   buildStatusLateralImageFile,
   canUseNativeFileShare,
+  pickLateralVehiclePhoto,
   shareStatusImageNatively,
   triggerBlobDownload,
 } from '../utils/instagramPost';
@@ -299,6 +301,12 @@ export function BrokerPanelView({
     hint?: string;
   } | null>(null);
   const readyStatusFileRef = useRef<{ key: string; file: File; dataUrl: string } | null>(null);
+  const [isExportingBatchStatus, setIsExportingBatchStatus] = useState(false);
+  const [batchStatusProgress, setBatchStatusProgress] = useState<{
+    done: number;
+    total: number;
+    currentTitle: string;
+  } | null>(null);
 
   // Fast broker vehicle creation form
   const [newBrand, setNewBrand] = useState('');
@@ -1353,22 +1361,41 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
     }
   };
 
-  const handleQuickShareWhatsAppStatus = async (vehicle: Vehicle, selectedPhotoUrl?: string) => {
+  const handleQuickShareWhatsAppStatus = async (vehicle: Vehicle, explicitPhotoUrl?: string) => {
     if (sharingStatusVehicleId) return;
     setSharingStatusVehicleId(vehicle.id);
     setImportNotice(null);
 
+    let effectiveVehicle = vehicle;
     const title = `${vehicle.brand} ${vehicle.model} ${vehicle.year}`.trim();
-    const photoUrl = selectedPhotoUrl || vehicle.photos?.[0]?.dataUrl || vehicle.imageUrl;
-    const cacheKey = `${vehicle.id}::${photoUrl.slice(0, 120)}::${calculateListingPrice(vehicle)}`;
 
     try {
+      // If user didn't pick a specific thumbnail, hydrate gallery when needed so we pick the side/lateral photo (not the front)
+      if (
+        !explicitPhotoUrl &&
+        onEnsureVehiclePhotos &&
+        !effectiveVehicle.cloudGalleryLoaded &&
+        (effectiveVehicle.hasCloudGallery || (effectiveVehicle.photos?.length ?? 0) <= 1)
+      ) {
+        const hydrated = await onEnsureVehiclePhotos(effectiveVehicle.id);
+        if (hydrated && typeof hydrated === 'object' && 'id' in hydrated) {
+          effectiveVehicle = hydrated as Vehicle;
+        }
+      }
+
+      const photoUrl =
+        explicitPhotoUrl ||
+        pickLateralVehiclePhoto(effectiveVehicle)?.url ||
+        effectiveVehicle.photos?.[0]?.dataUrl ||
+        effectiveVehicle.imageUrl;
+      const cacheKey = `${effectiveVehicle.id}::${photoUrl.slice(0, 120)}::${calculateListingPrice(effectiveVehicle)}`;
+
       let cached =
         readyStatusFileRef.current?.key === cacheKey ? readyStatusFileRef.current : null;
 
       if (!cached) {
         const built = await buildStatusLateralImageFile({
-          vehicle,
+          vehicle: effectiveVehicle,
           profile,
           photoUrl,
         });
@@ -1417,6 +1444,56 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
       });
     } finally {
       setSharingStatusVehicleId(null);
+    }
+  };
+
+  const handleDownloadBatchWhatsAppStatus = async () => {
+    if (isExportingBatchStatus) return;
+    const { targetList, filterLabel } = getCatalogPdfSelection();
+    const withPhotos = targetList.filter((v) => getVehiclePhotosList(v).length > 0);
+    if (withPhotos.length === 0) {
+      setImportNotice({
+        tone: 'info',
+        message: 'Nenhum veículo publicado com foto encontrado no filtro atual para gerar o pacote de Status.',
+      });
+      return;
+    }
+
+    setIsExportingBatchStatus(true);
+    setImportNotice(null);
+    setBatchStatusProgress({ done: 0, total: withPhotos.length, currentTitle: 'Iniciando...' });
+
+    try {
+      const result = await buildBatchWhatsAppStatusZip({
+        vehicles: withPhotos,
+        profile,
+        onEnsureVehiclePhotos,
+        onProgress: (done, total, currentTitle) => {
+          setBatchStatusProgress({ done, total, currentTitle });
+        },
+      });
+
+      if (result.count === 0) {
+        setImportNotice({
+          tone: 'error',
+          message: 'Não foi possível gerar as imagens de Status agora. Verifique se os veículos possuem fotos válidas.',
+        });
+        return;
+      }
+
+      triggerBlobDownload(result.zipBlob, result.zipFileName);
+      setImportNotice({
+        tone: 'success',
+        message: `✓ Pacote baixado (${result.count} fotos laterais de Status · ${filterLabel})! Descompacte o arquivo .zip para selecionar e subir todas de uma vez no Status do WhatsApp.`,
+      });
+    } catch {
+      setImportNotice({
+        tone: 'error',
+        message: 'Não foi possível gerar o pacote de fotos de Status agora. Tente novamente.',
+      });
+    } finally {
+      setIsExportingBatchStatus(false);
+      setBatchStatusProgress(null);
     }
   };
 
@@ -2755,6 +2832,27 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 </button>
                 <button
                   type="button"
+                  disabled={isExportingBatchStatus}
+                  onClick={handleDownloadBatchWhatsAppStatus}
+                  title="Baixar 1 foto lateral (de lado) de cada veículo com valor e WhatsApp em um único arquivo .zip para subir tudo de uma vez no Status"
+                  className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[42px] text-xs sm:text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 rounded-xl shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  {isExportingBatchStatus ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      {batchStatusProgress
+                        ? `Status ${batchStatusProgress.done}/${batchStatusProgress.total}...`
+                        : 'Gerando Status...'}
+                    </>
+                  ) : (
+                    <>
+                      <MessageCircle className="w-4 h-4" />
+                      Baixar Status Whats (Lote)
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     if (vehicleTypeFilter === 'motos') setNewBody('Moto');
                     else if (vehicleTypeFilter === 'cars' && newBody === 'Moto') setNewBody('SUV');
@@ -3576,8 +3674,13 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                         <button
                           type="button"
                           disabled={Boolean(sharingStatusVehicleId)}
-                          onClick={() => handleQuickShareWhatsAppStatus(v, activePhoto?.dataUrl)}
-                          title="Gerar a foto com referências e valor e enviar direto para o Status do WhatsApp (no celular abre o WhatsApp sem precisar baixar antes)"
+                          onClick={() =>
+                            handleQuickShareWhatsAppStatus(
+                              v,
+                              selectedCardPhotoIdx[v.id] !== undefined ? activePhoto?.dataUrl : undefined
+                            )
+                          }
+                          title="Gerar a foto lateral (de lado) com referências e valor e enviar direto para o Status do WhatsApp"
                           className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 rounded-xl shadow-xs transition-all cursor-pointer"
                         >
                           {sharingStatusVehicleId === v.id ? (

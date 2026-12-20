@@ -518,19 +518,36 @@ function isVehicleSummaryAlreadySynced(localV: Vehicle, cloudV: Vehicle | undefi
 
 export async function loadCloudVehicles(): Promise<Vehicle[] | null> {
   if (!db) return null;
-  try {
-    const q = query(collection(db, 'vehicles'), limit(250));
-    const snapshot = await getDocs(q);
-    if (snapshot.empty) return null;
-    const list: Vehicle[] = [];
-    snapshot.forEach((docSnap) => {
-      list.push(docSnap.data() as Vehicle);
-    });
-    return list;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'vehicles');
-    return null;
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const q = query(collection(db, 'vehicles'), limit(250));
+      const snapshot = await getDocs(q);
+      if (snapshot.empty) return null;
+      const list: Vehicle[] = [];
+      snapshot.forEach((docSnap) => {
+        list.push(docSnap.data() as Vehicle);
+      });
+      return list;
+    } catch (err) {
+      if (isQuotaExhaustedError(err)) {
+        handleFirestoreError(err, OperationType.LIST, 'vehicles');
+        return null;
+      }
+      const errMessage = err instanceof Error ? err.message : String(err);
+      if (/Missing or insufficient permissions/i.test(errMessage)) {
+        handleFirestoreError(err, OperationType.LIST, 'vehicles');
+        return null;
+      }
+      if (attempt < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, attempt * 1400));
+        continue;
+      }
+      handleFirestoreError(err, OperationType.LIST, 'vehicles');
+      return null;
+    }
   }
+  return null;
 }
 
 export async function loadVehicleGalleryFromCloud(

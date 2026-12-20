@@ -3,7 +3,6 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Download,
   Loader2,
   MessageCircle,
   Search,
@@ -18,11 +17,10 @@ import {
   calculateListingPrice,
   copyTextSafely,
   downloadBrokerVCard,
-  formatBRL,
   formatListingPrice,
   formatMileage,
 } from '../utils/formatters';
-import { buildVehicleCatalogDetails, buildVehicleCatalogPdf } from '../utils/catalogPdf';
+import { buildVehicleCatalogDetails } from '../utils/catalogPdf';
 import { VehicleImage } from './VehicleImage';
 import { VerifiedSeal } from './Header';
 import { VipInlineBanner } from './VipLeadCapture';
@@ -60,9 +58,6 @@ export function StandaloneCatalogView({
   const [maxPricePreset, setMaxPricePreset] = useState<string>('');
   const [sortBy, setSortBy] = useState<CatalogSortOption>('recentes');
   const [copiedVehicleId, setCopiedVehicleId] = useState<string | null>(null);
-  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
-  const [pdfProgress, setPdfProgress] = useState<{ done: number; total: number } | null>(null);
-  const [pdfNotice, setPdfNotice] = useState<string | null>(null);
   const [cardPhotoIndex, setCardPhotoIndex] = useState<Record<string, number>>({});
   const [loadingPhotoCardId, setLoadingPhotoCardId] = useState<string | null>(null);
 
@@ -162,46 +157,6 @@ export function StandaloneCatalogView({
     }
   };
 
-  const handleDownloadCatalogPdf = async () => {
-    const targetList = filteredVehicles.length > 0 ? filteredVehicles : publishedVehicles;
-    if (targetList.length === 0 || isDownloadingPdf) return;
-    setIsDownloadingPdf(true);
-    setPdfProgress({ done: 0, total: targetList.length });
-    setPdfNotice(null);
-
-    try {
-      const filterParts: string[] = [];
-      if (bodyFilter !== 'Todos') filterParts.push(bodyFilter);
-      if (activeMaxPrice !== null) filterParts.push(`Até ${formatBRL(activeMaxPrice)}`);
-      if (searchQuery.trim()) filterParts.push(`Busca: ${searchQuery.trim()}`);
-
-      const { file } = await buildVehicleCatalogPdf({
-        vehicles: targetList,
-        profile,
-        filterLabel: filterParts.join(' · ') || undefined,
-        useVisualSelection: false,
-        onEnsureVehiclePhotos,
-        onProgress: (done, total) => setPdfProgress({ done, total }),
-      });
-
-      const url = URL.createObjectURL(file);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = file.name;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
-      setPdfNotice('Catálogo em PDF baixado com sucesso!');
-      setTimeout(() => setPdfNotice(null), 5000);
-    } catch {
-      setPdfNotice('Não foi possível gerar o PDF agora. Tente novamente em instantes.');
-    } finally {
-      setIsDownloadingPdf(false);
-      setPdfProgress(null);
-    }
-  };
-
   return (
     <div className="min-h-screen flex flex-col bg-[#09090B] text-zinc-100">
       {/* Slim 1-row Exclusive Catalog Header (zero admin links) */}
@@ -230,48 +185,17 @@ export function StandaloneCatalogView({
         {/* Clean Editorial Catalog Intro */}
         <section className="bg-[#111114] border-b border-zinc-800">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
-              <div className="space-y-2 max-w-3xl">
-                <p className="text-xs font-medium text-blue-400">
-                  {profile.city} · Catálogo oficial atualizado
-                </p>
-                <h1 className="font-display text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-white leading-tight [text-wrap:balance]">
-                  Catálogo de Veículos Disponíveis
-                </h1>
-                <p className="text-sm text-zinc-400 leading-relaxed">
-                  Financiamos em até 60x pelos principais bancos · Facilitamos a entrada no cartão de crédito em até 12x · Documentos em dia, só transferir · Analisamos trocas.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleDownloadCatalogPdf}
-                  disabled={isDownloadingPdf || publishedVehicles.length === 0}
-                  className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-zinc-100 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  {isDownloadingPdf ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                      {pdfProgress && pdfProgress.total > 0
-                        ? `Gerando PDF (${pdfProgress.done}/${pdfProgress.total})...`
-                        : 'Gerando PDF...'}
-                    </>
-                  ) : (
-                    <>
-                      <Download className="w-4 h-4 shrink-0" />
-                      Baixar catálogo PDF
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {pdfNotice && (
-              <p className="mt-3 text-xs font-medium text-emerald-400">
-                {pdfNotice}
+            <div className="space-y-2 max-w-3xl">
+              <p className="text-xs font-medium text-blue-400">
+                {profile.city} · Catálogo oficial atualizado
               </p>
-            )}
+              <h1 className="font-display text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-white leading-tight [text-wrap:balance]">
+                Catálogo de Veículos Disponíveis
+              </h1>
+              <p className="text-sm text-zinc-400 leading-relaxed">
+                Financiamos em até 60x pelos principais bancos · Facilitamos a entrada no cartão de crédito em até 12x · Documentos em dia, só transferir · Analisamos trocas.
+              </p>
+            </div>
           </div>
         </section>
 
