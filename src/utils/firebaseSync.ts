@@ -386,7 +386,8 @@ async function prepareVehicleAndGalleryDocs(vehicle: Vehicle): Promise<{
   // Encode cover ONCE in crisp 960px WebP (stored in summaryDoc.imageUrl, never duplicated)
   const crispCover = await encodePhotoForFirestore(rawCover, MAX_COVER_THUMB_CHARS, 'cover');
 
-  // Build prioritized photo list (up to 4 total: index 0 = cover, indices 1..3 = gallery subcollection)
+  // Preserve the broker's exact photo sequence (index 0 = Capa, 1..N = user-ordered gallery).
+  // Only apply smart trimming if a vehicle exceeds MAX_CLOUD_PHOTOS_PER_VEHICLE.
   const prioritizedPhotos: VehiclePhoto[] = [];
   const addedUrls = new Set<string>();
   const addedSlots = new Set<string>();
@@ -401,41 +402,30 @@ async function prepareVehicleAndGalleryDocs(vehicle: Vehicle): Promise<{
     prioritizedPhotos.push(photo);
   };
 
-  // Always reserve index 0 for the cover photo
-  if (rawPhotos[0]) {
-    addIfNew(rawPhotos[0]);
-  } else if (rawCover) {
+  if (rawPhotos.length === 0 && rawCover) {
     addIfNew({ slotId: firstSlotId, label: firstLabel, dataUrl: rawCover });
-  }
-
-  // Next prioritize the 3 PDF catalog angles (Externa 1, Externa 2, Painel inteiro)
-  if (Array.isArray(baseVehicle.catalogPhotoSlotIds) && baseVehicle.catalogPhotoSlotIds.length > 0) {
-    for (const sid of baseVehicle.catalogPhotoSlotIds) {
-      const target = rawPhotos.find(
-        (p) => (p.slotId || '').toLowerCase() === String(sid || '').toLowerCase()
-      );
-      addIfNew(target);
+  } else if (rawPhotos.length <= MAX_CLOUD_PHOTOS_PER_VEHICLE) {
+    for (const p of rawPhotos) {
+      addIfNew(p);
     }
-  } else if (rawPhotos.length > MAX_CLOUD_PHOTOS_PER_VEHICLE) {
-    const rearOrOtherExt = rawPhotos.find((p, idx) => {
-      if (idx === 0) return false;
-      const meta = `${p.slotId || ''} ${p.label || ''}`.toLowerCase();
-      return /traseir|lateral|dianteira-direita|3\/4/i.test(meta);
-    });
-    const fullDash = rawPhotos.find((p) => {
-      const meta = `${p.slotId || ''} ${p.label || ''}`.toLowerCase();
-      return (
-        /painel|volante|multim[ií]dia|cockpit|console/i.test(meta) &&
-        !/hod[oô]metro|od[oô]metro|veloc[ií]metro|quilometragem|instrumentos|\bkm\b/i.test(meta)
-      );
-    });
-    addIfNew(rearOrOtherExt);
-    addIfNew(fullDash);
-  }
-
-  for (const p of rawPhotos) {
-    if (prioritizedPhotos.length >= MAX_CLOUD_PHOTOS_PER_VEHICLE) break;
-    addIfNew(p);
+  } else {
+    // Keep exact relative order while ensuring catalog angles stay within the cap
+    const keepIndexes = new Set<number>([0]);
+    if (Array.isArray(baseVehicle.catalogPhotoSlotIds)) {
+      for (const sid of baseVehicle.catalogPhotoSlotIds) {
+        const matchIdx = rawPhotos.findIndex(
+          (p) => (p.slotId || '').toLowerCase() === String(sid || '').toLowerCase()
+        );
+        if (matchIdx >= 0) keepIndexes.add(matchIdx);
+      }
+    }
+    for (let idx = 0; idx < rawPhotos.length && keepIndexes.size < MAX_CLOUD_PHOTOS_PER_VEHICLE; idx++) {
+      keepIndexes.add(idx);
+    }
+    const sortedKeep = Array.from(keepIndexes).sort((a, b) => a - b);
+    for (const idx of sortedKeep) {
+      addIfNew(rawPhotos[idx]);
+    }
   }
 
   // Store up to 10 photos in /vehicles/{id}/photos/:
@@ -1048,3 +1038,49 @@ export async function saveProfileToCloud(profile: BrokerProfile): Promise<void> 
     console.warn('Failed to save profile to Firestore:', err);
   }
 }
+
+// --------------------------------------------------------------------------
+// SAVED FACEBOOK GROUPS (Stored in /appData/facebookGroups)
+// --------------------------------------------------------------------------
+
+export interface CloudFacebookGroupItem {
+  id: string;
+  name: string;
+  url: string;
+  createdAt: string;
+}
+
+export async function loadCloudFacebookGroups(): Promise<CloudFacebookGroupItem[] | null> {
+  if (!db || isFirestoreQuotaBlocked()) return null;
+  try {
+    const snap = await getDoc(doc(db, 'appData', 'facebookGroups'));
+    if (!snap.exists()) return null;
+    const data = snap.data() as { groups?: unknown };
+    if (!Array.isArray(data?.groups)) return null;
+    return data.groups.filter(
+      (g): g is CloudFacebookGroupItem =>
+        Boolean(g && typeof g === 'object' && typeof (g as CloudFacebookGroupItem).url === 'string')
+    );
+  } catch (err) {
+    if (isQuotaExhaustedError(err)) markFirestoreQuotaBlocked();
+    return null;
+  }
+}
+
+export async function saveFacebookGroupsToCloud(groups: CloudFacebookGroupItem[]): Promise<void> {
+  if (!db || isFirestoreQuotaBlocked()) return;
+  try {
+    await setDoc(
+      doc(db, 'appData', 'facebookGroups'),
+      cleanFirestoreData({
+        groups: groups.slice(0, 21),
+        updatedAt: new Date().toISOString(),
+      }),
+      { merge: true }
+    );
+  } catch (err) {
+    if (isQuotaExhaustedError(err)) markFirestoreQuotaBlocked();
+    console.warn('Failed to save Facebook groups to Firestore:', err);
+  }
+}
+

@@ -1680,3 +1680,279 @@ export async function publishInstagramCarouselViaApi(params: {
     publishedCount: data.publishedCount || files.length,
   };
 }
+
+// ============================================================================
+// FACEBOOK ZERO-DOWNLOAD HELPERS (CLIPBOARD CTRL+V + 4-IN-1 COLLAGE + DIRECT SAVE)
+// ============================================================================
+
+function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('Não foi possível converter a imagem para PNG.'));
+    }, 'image/png');
+  });
+}
+
+export function canCopyImagesToClipboard(): boolean {
+  if (typeof navigator === 'undefined' || typeof window === 'undefined') return false;
+  return (
+    typeof navigator.clipboard?.write === 'function' &&
+    typeof window.ClipboardItem !== 'undefined'
+  );
+}
+
+export async function copyPngBlobToClipboard(pngBlob: Blob): Promise<boolean> {
+  if (!canCopyImagesToClipboard()) return false;
+  try {
+    const item = new window.ClipboardItem({ 'image/png': pngBlob });
+    await navigator.clipboard.write([item]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function copyPhotoUrlToClipboard(photoUrl: string): Promise<boolean> {
+  if (!canCopyImagesToClipboard() || !photoUrl) return false;
+  try {
+    const img = await loadImage(photoUrl);
+    const srcW = img.naturalWidth || img.width || 1200;
+    const srcH = img.naturalHeight || img.height || 900;
+    const scale = Math.min(1, 1400 / Math.max(srcW, srcH));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(srcW * scale));
+    canvas.height = Math.max(1, Math.round(srcH * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return false;
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const pngBlob = await canvasToPngBlob(canvas);
+    return await copyPngBlobToClipboard(pngBlob);
+  } catch {
+    return false;
+  }
+}
+
+function drawCoverPhotoInRect(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): void {
+  const imgW = img.naturalWidth || img.width;
+  const imgH = img.naturalHeight || img.height;
+  if (!imgW || !imgH) return;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+
+  const scale = Math.max(w / imgW, h / imgH);
+  const drawW = imgW * scale;
+  const drawH = imgH * scale;
+  const drawX = x + (w - drawW) / 2;
+  const drawY = y + (h - drawH) / 2;
+  ctx.drawImage(img, drawX, drawY, drawW, drawH);
+  ctx.restore();
+}
+
+/**
+ * Builds a crisp 1600x1200 multi-angle collage (up to 4 best photos in 1 image)
+ * so the broker can paste (Ctrl+V) or share ONE image into Facebook Groups / Feed
+ * with zero downloading.
+ */
+export async function buildFacebookCollageImage(params: {
+  vehicle: Vehicle;
+  profile: BrokerProfile;
+  includeInfoBanner?: boolean;
+  maxTiles?: number;
+}): Promise<{ file: File; pngBlob: Blob; dataUrl: string; tileCount: number }> {
+  const { vehicle, profile, includeInfoBanner = true, maxTiles = 4 } = params;
+  const allPhotos = getPublicVehiclePhotos(vehicle);
+
+  // Pick diverse angles: start with lateral/side photo + cover + next distinct angles
+  const chosen: InstagramPhotoItem[] = [];
+  const pushUnique = (item?: InstagramPhotoItem | null) => {
+    if (!item?.url) return;
+    if (chosen.some((c) => c.url === item.url)) return;
+    if (chosen.length < maxTiles) chosen.push(item);
+  };
+
+  pushUnique(pickLateralVehiclePhoto(vehicle));
+  for (const p of allPhotos) {
+    pushUnique(p);
+    if (chosen.length >= maxTiles) break;
+  }
+
+  const loadedImgs: HTMLImageElement[] = [];
+  for (const item of chosen) {
+    try {
+      const img = await loadImage(item.url);
+      loadedImgs.push(img);
+    } catch {
+      // Skip unreadable tile
+    }
+  }
+
+  if (loadedImgs.length === 0) {
+    throw new Error('Nenhuma foto disponível para montar a colagem.');
+  }
+
+  const width = 1600;
+  const bannerH = includeInfoBanner ? 176 : 0;
+  const gridH = 1200 - bannerH;
+  const height = 1200;
+  const gap = 8;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Contexto 2D indisponível.');
+
+  ctx.fillStyle = '#090D16';
+  ctx.fillRect(0, 0, width, height);
+
+  const count = loadedImgs.length;
+  if (count === 1) {
+    drawContainedPhotoWithAmbientFill(ctx, loadedImgs[0], 0, 0, width, gridH, 10);
+  } else if (count === 2) {
+    const tileW = (width - gap) / 2;
+    drawCoverPhotoInRect(ctx, loadedImgs[0], 0, 0, tileW, gridH);
+    drawCoverPhotoInRect(ctx, loadedImgs[1], tileW + gap, 0, tileW, gridH);
+  } else if (count === 3) {
+    const leftW = Math.round(width * 0.56);
+    const rightW = width - leftW - gap;
+    const rightH = (gridH - gap) / 2;
+    drawCoverPhotoInRect(ctx, loadedImgs[0], 0, 0, leftW, gridH);
+    drawCoverPhotoInRect(ctx, loadedImgs[1], leftW + gap, 0, rightW, rightH);
+    drawCoverPhotoInRect(ctx, loadedImgs[2], leftW + gap, rightH + gap, rightW, rightH);
+  } else {
+    const tileW = (width - gap) / 2;
+    const tileH = (gridH - gap) / 2;
+    drawCoverPhotoInRect(ctx, loadedImgs[0], 0, 0, tileW, tileH);
+    drawCoverPhotoInRect(ctx, loadedImgs[1], tileW + gap, 0, tileW, tileH);
+    drawCoverPhotoInRect(ctx, loadedImgs[2], 0, tileH + gap, tileW, tileH);
+    drawCoverPhotoInRect(ctx, loadedImgs[3], tileW + gap, tileH + gap, tileW, tileH);
+  }
+
+  if (includeInfoBanner) {
+    const y0 = gridH;
+    ctx.fillStyle = '#0B1120';
+    ctx.fillRect(0, y0, width, bannerH);
+
+    // Emerald top separator
+    ctx.fillStyle = '#10B981';
+    ctx.fillRect(0, y0, width, 5);
+
+    const listingPrice = calculateListingPrice(vehicle);
+    const priceLabel = formatListingPrice(listingPrice);
+    const title = `${vehicle.brand} ${vehicle.model} ${vehicle.version || ''} ${vehicle.year}`
+      .replace(/\s+/g, ' ')
+      .trim();
+    const specs = [
+      formatMileage(vehicle.mileage),
+      vehicle.transmission,
+      vehicle.fuel,
+      vehicle.color,
+      vehicle.city || profile.city,
+    ]
+      .filter(Boolean)
+      .join('  ·  ');
+
+    // Left: Vehicle name + specs
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `800 38px ${FONT_STACK}`;
+    ctx.fillText(truncateToWidth(ctx, title, 980), 42, y0 + 28);
+
+    ctx.fillStyle = '#CBD5E1';
+    ctx.font = `500 23px ${FONT_STACK}`;
+    ctx.fillText(truncateToWidth(ctx, specs, 980), 42, y0 + 80);
+
+    ctx.fillStyle = '#34D399';
+    ctx.font = `700 20px ${FONT_STACK}`;
+    ctx.fillText(
+      truncateToWidth(
+        ctx,
+        `${profile.brandName || 'USADO FÁCIL'} · Financiamento em até 60x · Cartão`,
+        980
+      ),
+      42,
+      y0 + 122
+    );
+
+    // Right: Price + WhatsApp
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#34D399';
+    ctx.font = `800 ${listingPrice > 0 ? 50 : 38}px ${MONO_STACK}`;
+    ctx.fillText(priceLabel, width - 42, y0 + 26);
+
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = `800 28px ${MONO_STACK}`;
+    ctx.fillText(
+      `WhatsApp ${profile.whatsappNumber || '(66) 99680-9480'}`,
+      width - 42,
+      y0 + 96
+    );
+
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = `600 18px ${FONT_STACK}`;
+    ctx.fillText('Chame agora para simulação rápida', width - 42, y0 + 134);
+  }
+
+  const slug = slugifyFileName(`${vehicle.brand}-${vehicle.model}-${vehicle.year}`) || 'veiculo';
+  const [jpegBlob, pngBlob] = await Promise.all([
+    canvasToBlob(canvas, 0.92),
+    canvasToPngBlob(canvas),
+  ]);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+  const file = new File([jpegBlob], `facebook-colagem-${slug}.jpg`, {
+    type: 'image/jpeg',
+  });
+
+  return { file, pngBlob, dataUrl, tileCount: loadedImgs.length };
+}
+
+/**
+ * Saves clean Marketplace JPG files directly to a chosen folder (zero unzipping)
+ * or triggers direct individual JPG downloads (never a .zip that Facebook rejects).
+ */
+export async function saveMarketplacePhotosDirect(params: {
+  files: File[];
+  vehicle: Vehicle;
+  caption?: string;
+  directoryHandle?: PickerDirectoryHandle | null;
+}): Promise<{ mode: 'directory' | 'files'; folderName: string; fileCount: number }> {
+  const { files, vehicle, caption, directoryHandle } = params;
+  const folderName = buildVehicleFolderName(vehicle, 'marketplace');
+
+  if (directoryHandle) {
+    try {
+      const subDir = await directoryHandle.getDirectoryHandle(folderName, { create: true });
+      for (const file of files) {
+        const fileHandle = await subDir.getFileHandle(file.name, { create: true });
+        const writable = await fileHandle.createWritable();
+        await writable.write(file);
+        await writable.close();
+      }
+      if (caption && caption.trim().length > 0) {
+        const captionHandle = await subDir.getFileHandle('anuncio-facebook.txt', { create: true });
+        const writable = await captionHandle.createWritable();
+        await writable.write(caption);
+        await writable.close();
+      }
+      return { mode: 'directory', folderName, fileCount: files.length };
+    } catch {
+      cachedDesktopParentDir = null;
+    }
+  }
+
+  triggerFilesDownload(files);
+  return { mode: 'files', folderName, fileCount: files.length };
+}
+

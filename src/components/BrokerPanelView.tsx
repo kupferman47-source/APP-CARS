@@ -298,6 +298,8 @@ export function BrokerPanelView({
     index: number;
   } | null>(null);
   const [selectedCardPhotoIdx, setSelectedCardPhotoIdx] = useState<Record<string, number>>({});
+  const [draggingPhoto, setDraggingPhoto] = useState<{ scope: string; index: number } | null>(null);
+  const [dragOverPhoto, setDragOverPhoto] = useState<{ scope: string; index: number } | null>(null);
   const [confirmDeletePhotoKey, setConfirmDeletePhotoKey] = useState<string | null>(null);
   const [copiedCardVehicleId, setCopiedCardVehicleId] = useState<string | null>(null);
   const [confirmDeleteVehicleId, setConfirmDeleteVehicleId] = useState<string | null>(null);
@@ -2014,6 +2016,40 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
     setModalStampStatus('Foto definida como capa principal do anúncio.');
   };
 
+  const handleReorderVehiclePhoto = (vehicleId: string, fromIndex: number, toIndex: number) => {
+    const targetVehicle = vehicles.find((v) => v.id === vehicleId);
+    if (!targetVehicle) return;
+    const currentPhotos = getVehiclePhotosList(targetVehicle);
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= currentPhotos.length ||
+      toIndex >= currentPhotos.length
+    ) {
+      return;
+    }
+    const next = [...currentPhotos];
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, moved);
+    onUpdateVehiclePhotos(vehicleId, next);
+    setSelectedCardPhotoIdx((prev) => ({ ...prev, [vehicleId]: toIndex }));
+    setModalStampStatus(
+      toIndex === 0
+        ? 'Sequência atualizada: foto movida para Capa (posição 01).'
+        : `Sequência atualizada: foto movida para posição ${String(toIndex + 1).padStart(2, '0')}.`
+    );
+  };
+
+  const handleMoveVehiclePhoto = (vehicleId: string, slotId: string, delta: -1 | 1) => {
+    const targetVehicle = vehicles.find((v) => v.id === vehicleId);
+    if (!targetVehicle) return;
+    const currentPhotos = getVehiclePhotosList(targetVehicle);
+    const idx = currentPhotos.findIndex((p) => p.slotId === slotId);
+    if (idx < 0) return;
+    handleReorderVehiclePhoto(vehicleId, idx, idx + delta);
+  };
+
   const handleReplaceRowVehiclePhotos = async (e: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     const targetVehicleId = replacingRowVehicleIdRef.current;
@@ -2243,6 +2279,27 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
       const next = [...prev];
       const [chosen] = next.splice(index, 1);
       return [chosen, ...next].map((p, i) => ({
+        ...p,
+        label: i === 0 ? 'Foto Principal (Capa)' : `Foto ${i + 1}`,
+      }));
+    });
+  };
+
+  const handleReorderQuickPhoto = (fromIndex: number, toIndex: number) => {
+    setNewPhotos((prev) => {
+      if (
+        fromIndex === toIndex ||
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= prev.length ||
+        toIndex >= prev.length
+      ) {
+        return prev;
+      }
+      const next = [...prev];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      return next.map((p, i) => ({
         ...p,
         label: i === 0 ? 'Foto Principal (Capa)' : `Foto ${i + 1}`,
       }));
@@ -3499,7 +3556,9 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                         <span className="text-[11px] font-semibold text-zinc-400">
                           {v.hasCloudGallery && !v.cloudGalleryLoaded && photosList.length <= 1
                             ? 'Fotos do anúncio (capa + galeria na nuvem)'
-                            : `Fotos do anúncio (${photosList.length})`}
+                            : photosList.length > 1
+                              ? `Fotos do anúncio (${photosList.length}) · arraste ou use ← → para mudar a sequência`
+                              : `Fotos do anúncio (${photosList.length})`}
                         </span>
                         <button
                           type="button"
@@ -3528,10 +3587,40 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
                         {photosList.map((photo, idx) => {
                           const isSelected = idx === activeIdx;
+                          const isDragTarget =
+                            dragOverPhoto?.scope === v.id &&
+                            dragOverPhoto.index === idx &&
+                            draggingPhoto?.scope === v.id &&
+                            draggingPhoto.index !== idx;
                           return (
                             <button
                               key={photo.slotId}
                               type="button"
+                              draggable={photosList.length > 1}
+                              onDragStart={(e) => {
+                                setDraggingPhoto({ scope: v.id, index: idx });
+                                e.dataTransfer.effectAllowed = 'move';
+                              }}
+                              onDragOver={(e) => {
+                                if (draggingPhoto?.scope !== v.id) return;
+                                e.preventDefault();
+                                e.dataTransfer.dropEffect = 'move';
+                                if (dragOverPhoto?.scope !== v.id || dragOverPhoto.index !== idx) {
+                                  setDragOverPhoto({ scope: v.id, index: idx });
+                                }
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                if (draggingPhoto?.scope === v.id) {
+                                  handleReorderVehiclePhoto(v.id, draggingPhoto.index, idx);
+                                }
+                                setDraggingPhoto(null);
+                                setDragOverPhoto(null);
+                              }}
+                              onDragEnd={() => {
+                                setDraggingPhoto(null);
+                                setDragOverPhoto(null);
+                              }}
                               onClick={() => {
                                 setConfirmDeletePhotoKey(null);
                                 setSelectedCardPhotoIdx((prev) => ({
@@ -3540,10 +3629,17 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                                 }));
                               }}
                               aria-label={`Selecionar ${photo.label}`}
+                              title={
+                                photosList.length > 1
+                                  ? 'Clique para selecionar ou arraste para mudar a sequência'
+                                  : photo.label
+                              }
                               className={`relative w-20 h-14 rounded-lg overflow-hidden bg-slate-900 border shrink-0 transition-all cursor-pointer ${
-                                isSelected
-                                  ? 'border-blue-700 ring-2 ring-blue-700/30'
-                                  : 'border-zinc-800 opacity-80 hover:opacity-100'
+                                isDragTarget
+                                  ? 'border-emerald-400 ring-2 ring-emerald-400/70 scale-105'
+                                  : isSelected
+                                    ? 'border-blue-700 ring-2 ring-blue-700/30'
+                                    : 'border-zinc-800 opacity-80 hover:opacity-100'
                               }`}
                             >
                               <VehicleImage
@@ -3651,6 +3747,38 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                               <Shield className="w-3.5 h-3.5 text-blue-400" />
                               Placa
                             </button>
+
+                            {photosList.length > 1 && (
+                              <div className="inline-flex items-center rounded-lg border border-zinc-700 bg-[#121215] overflow-hidden">
+                                <button
+                                  type="button"
+                                  disabled={activeIdx <= 0}
+                                  onClick={() =>
+                                    handleMoveVehiclePhoto(v.id, activePhoto.slotId, -1)
+                                  }
+                                  title="Mover foto para antes na sequência"
+                                  aria-label="Mover foto para esquerda"
+                                  className="inline-flex items-center gap-0.5 px-2 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                >
+                                  <ChevronLeft className="w-3.5 h-3.5" />
+                                </button>
+                                <span className="px-1.5 text-[10px] font-mono text-zinc-400 border-x border-zinc-800 select-none">
+                                  Ordem
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={activeIdx >= photosList.length - 1}
+                                  onClick={() =>
+                                    handleMoveVehiclePhoto(v.id, activePhoto.slotId, 1)
+                                  }
+                                  title="Mover foto para depois na sequência"
+                                  aria-label="Mover foto para direita"
+                                  className="inline-flex items-center gap-0.5 px-2 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                >
+                                  <ChevronRight className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
 
                             {activeIdx > 0 && (
                               <button
@@ -4710,43 +4838,103 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 {newPhotos.length > 0 && (
                   <>
                     <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-                      {newPhotos.map((photo, idx) => (
-                        <div
-                          key={photo.slotId}
-                          className={`relative aspect-video rounded-md overflow-hidden bg-slate-900 border ${
-                            idx === 0 ? 'border-blue-600 ring-2 ring-blue-600/30' : 'border-zinc-700'
-                          }`}
-                        >
-                          <img
-                            src={photo.dataUrl}
-                            alt={photo.label}
-                            className="w-full h-full object-contain"
-                          />
-                          {idx === 0 ? (
-                            <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-blue-700 text-white text-[9px] font-semibold">
-                              Capa
-                            </span>
-                          ) : (
+                      {newPhotos.map((photo, idx) => {
+                        const isDragTarget =
+                          dragOverPhoto?.scope === 'quick-add' &&
+                          dragOverPhoto.index === idx &&
+                          draggingPhoto?.scope === 'quick-add' &&
+                          draggingPhoto.index !== idx;
+                        return (
+                          <div
+                            key={photo.slotId}
+                            draggable={newPhotos.length > 1}
+                            onDragStart={(e) => {
+                              setDraggingPhoto({ scope: 'quick-add', index: idx });
+                              e.dataTransfer.effectAllowed = 'move';
+                            }}
+                            onDragOver={(e) => {
+                              if (draggingPhoto?.scope !== 'quick-add') return;
+                              e.preventDefault();
+                              e.dataTransfer.dropEffect = 'move';
+                              if (dragOverPhoto?.scope !== 'quick-add' || dragOverPhoto.index !== idx) {
+                                setDragOverPhoto({ scope: 'quick-add', index: idx });
+                              }
+                            }}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              if (draggingPhoto?.scope === 'quick-add') {
+                                handleReorderQuickPhoto(draggingPhoto.index, idx);
+                              }
+                              setDraggingPhoto(null);
+                              setDragOverPhoto(null);
+                            }}
+                            onDragEnd={() => {
+                              setDraggingPhoto(null);
+                              setDragOverPhoto(null);
+                            }}
+                            className={`relative aspect-video rounded-md overflow-hidden bg-slate-900 border transition-all ${
+                              isDragTarget
+                                ? 'border-emerald-400 ring-2 ring-emerald-400/70 scale-105'
+                                : idx === 0
+                                  ? 'border-blue-600 ring-2 ring-blue-600/30'
+                                  : 'border-zinc-700'
+                            }`}
+                          >
+                            <img
+                              src={photo.dataUrl}
+                              alt={photo.label}
+                              className="w-full h-full object-contain"
+                            />
+                            {newPhotos.length > 1 && (
+                              <div className="absolute top-1 left-1 inline-flex items-center gap-0.5">
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => handleReorderQuickPhoto(idx, idx - 1)}
+                                  aria-label="Mover foto para esquerda"
+                                  title="Mover para antes"
+                                  className="w-5 h-5 rounded bg-slate-950/85 hover:bg-blue-700 disabled:opacity-35 text-white flex items-center justify-center cursor-pointer"
+                                >
+                                  <ChevronLeft className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx >= newPhotos.length - 1}
+                                  onClick={() => handleReorderQuickPhoto(idx, idx + 1)}
+                                  aria-label="Mover foto para direita"
+                                  title="Mover para depois"
+                                  className="w-5 h-5 rounded bg-slate-950/85 hover:bg-blue-700 disabled:opacity-35 text-white flex items-center justify-center cursor-pointer"
+                                >
+                                  <ChevronRight className="w-3 h-3" />
+                                </button>
+                              </div>
+                            )}
+                            {idx === 0 ? (
+                              <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-blue-700 text-white text-[9px] font-semibold">
+                                01 · Capa
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleSetQuickCover(idx)}
+                                title="Definir como capa"
+                                className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-slate-950/75 hover:bg-blue-700 text-white text-[9px] font-medium inline-flex items-center gap-0.5 cursor-pointer"
+                              >
+                                <Star className="w-2.5 h-2.5" />
+                                {String(idx + 1).padStart(2, '0')} · Capa
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => handleSetQuickCover(idx)}
-                              title="Definir como capa"
-                              className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-slate-950/75 hover:bg-blue-700 text-white text-[9px] font-medium inline-flex items-center gap-0.5 cursor-pointer"
+                              onClick={() => handleRemoveQuickPhoto(photo.slotId)}
+                              aria-label="Remover foto"
+                              className="absolute top-1 right-1 w-5 h-5 rounded-full bg-slate-950/80 hover:bg-red-700 text-white flex items-center justify-center cursor-pointer"
                             >
-                              <Star className="w-2.5 h-2.5" />
-                              Capa
+                              <X className="w-3 h-3" />
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveQuickPhoto(photo.slotId)}
-                            aria-label="Remover foto"
-                            className="absolute top-1 right-1 w-5 h-5 rounded-full bg-slate-950/80 hover:bg-red-700 text-white flex items-center justify-center cursor-pointer"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </div>
-                      ))}
+                          </div>
+                        );
+                      })}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -5382,8 +5570,17 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                   </button>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {getVehiclePhotosList(viewingPhotosVehicle).map((photo, idx) => {
+                <div className="space-y-3">
+                  {getVehiclePhotosList(viewingPhotosVehicle).length > 1 && (
+                    <p className="text-xs text-zinc-400">
+                      Arraste um card de foto ou use as setas <strong className="text-zinc-200">← →</strong> para mudar a sequência de exibição na Vitrine e no Catálogo (a foto <strong className="text-blue-400">01</strong> é sempre a Capa).
+                    </p>
+                  )}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {(() => {
+                    const modalPhotos = getVehiclePhotosList(viewingPhotosVehicle);
+                    const modalScope = `modal-${viewingPhotosVehicle.id}`;
+                    return modalPhotos.map((photo, idx) => {
                     const slug = `${viewingPhotosVehicle.brand}-${viewingPhotosVehicle.model}-${viewingPhotosVehicle.year}`
                       .toLowerCase()
                       .replace(/[^a-z0-9]+/g, '-');
@@ -5395,11 +5592,49 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                     const opKey = `${viewingPhotosVehicle.id}::${photo.slotId}`;
                     const isConfirmingDel = confirmDeletePhotoKey === opKey;
                     const isReplacingThis = replacingSinglePhotoKey === opKey;
+                    const isDragTarget =
+                      dragOverPhoto?.scope === modalScope &&
+                      dragOverPhoto.index === idx &&
+                      draggingPhoto?.scope === modalScope &&
+                      draggingPhoto.index !== idx;
 
                     return (
                       <div
                         key={photo.slotId}
-                        className="rounded-xl border border-zinc-800 overflow-hidden bg-[#121215] shadow-sm flex flex-col"
+                        draggable={modalPhotos.length > 1}
+                        onDragStart={(e) => {
+                          setDraggingPhoto({ scope: modalScope, index: idx });
+                          e.dataTransfer.effectAllowed = 'move';
+                        }}
+                        onDragOver={(e) => {
+                          if (draggingPhoto?.scope !== modalScope) return;
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'move';
+                          if (dragOverPhoto?.scope !== modalScope || dragOverPhoto.index !== idx) {
+                            setDragOverPhoto({ scope: modalScope, index: idx });
+                          }
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          if (draggingPhoto?.scope === modalScope) {
+                            handleReorderVehiclePhoto(
+                              viewingPhotosVehicle.id,
+                              draggingPhoto.index,
+                              idx
+                            );
+                          }
+                          setDraggingPhoto(null);
+                          setDragOverPhoto(null);
+                        }}
+                        onDragEnd={() => {
+                          setDraggingPhoto(null);
+                          setDragOverPhoto(null);
+                        }}
+                        className={`rounded-xl border overflow-hidden bg-[#121215] shadow-sm flex flex-col transition-all ${
+                          isDragTarget
+                            ? 'border-emerald-400 ring-2 ring-emerald-400/60 scale-[1.01]'
+                            : 'border-zinc-800'
+                        }`}
                       >
                         <div
                           onClick={() =>
@@ -5441,11 +5676,49 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                             <p className="text-xs font-semibold text-zinc-100 truncate">
                               {String(idx + 1).padStart(2, '0')}. {photo.label}
                             </p>
-                            {idx === 0 && (
-                              <span className="text-[11px] font-semibold text-blue-400">
-                                Capa principal
-                              </span>
-                            )}
+                            <div className="flex items-center gap-2 shrink-0">
+                              {idx === 0 && (
+                                <span className="text-[11px] font-semibold text-blue-400">
+                                  Capa principal
+                                </span>
+                              )}
+                              {modalPhotos.length > 1 && (
+                                <div className="inline-flex items-center rounded-lg border border-zinc-700 bg-zinc-900 overflow-hidden">
+                                  <button
+                                    type="button"
+                                    disabled={idx === 0}
+                                    onClick={() =>
+                                      handleMoveVehiclePhoto(
+                                        viewingPhotosVehicle.id,
+                                        photo.slotId,
+                                        -1
+                                      )
+                                    }
+                                    title="Mover foto para antes"
+                                    aria-label="Mover foto para antes"
+                                    className="px-2 py-1 text-zinc-200 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                                  >
+                                    <ChevronLeft className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={idx >= modalPhotos.length - 1}
+                                    onClick={() =>
+                                      handleMoveVehiclePhoto(
+                                        viewingPhotosVehicle.id,
+                                        photo.slotId,
+                                        1
+                                      )
+                                    }
+                                    title="Mover foto para depois"
+                                    aria-label="Mover foto para depois"
+                                    className="px-2 py-1 text-zinc-200 hover:bg-zinc-800 border-l border-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                                  >
+                                    <ChevronRight className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <button
@@ -5539,7 +5812,9 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                         </div>
                       </div>
                     );
-                  })}
+                  });
+                  })()}
+                  </div>
                 </div>
               )}
             </div>

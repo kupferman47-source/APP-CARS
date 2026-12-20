@@ -842,6 +842,9 @@ export default function App() {
           ...v,
           photos,
           imageUrl: nextImageUrl,
+          coverSlotId: firstValidPhoto?.slotId || v.coverSlotId,
+          coverLabel: firstValidPhoto?.label || v.coverLabel,
+          cloudGalleryLoaded: true,
         };
         updatedTarget = nextVehicle;
         return nextVehicle;

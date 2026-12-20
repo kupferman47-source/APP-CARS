@@ -32,7 +32,6 @@ import {
 import {
   buildBatchWhatsAppStatusFiles,
   buildBatchWhatsAppStatusZip,
-  buildCleanMarketplacePhotoFiles,
   buildInstagramPostFiles,
   buildStatusLateralImageFile,
   canUseNativeFileShare,
@@ -53,6 +52,7 @@ import {
   type PublishLogMap,
   type SocialPublishChannel,
 } from '../utils/publishTracker';
+import { FacebookAssistPanel } from './FacebookAssistPanel';
 import { VehicleImage } from './VehicleImage';
 
 interface QuickPublishHubProps {
@@ -137,7 +137,10 @@ export function QuickPublishHub({
     previews: string[];
   } | null>(null);
 
+  const [showFacebookAssist, setShowFacebookAssist] = useState(false);
+
   const cardTopRef = useRef<HTMLDivElement | null>(null);
+  const fbAssistRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -563,119 +566,17 @@ export function QuickPublishHub({
   };
 
   // ============================================================================
-  // ACTION 3: FACEBOOK MARKETPLACE / FEED (CLEAN PHOTOS + AUTO COPY + OPEN LINK)
+  // ACTION 3: FACEBOOK MARKETPLACE & 21 GRUPOS (ZERO-DOWNLOAD ASSISTANT)
   // ============================================================================
-  const handleQuickFacebook = async () => {
-    if (!selectedVehicle || busyAction) return;
-    setBusyAction('facebook');
+  const handleQuickFacebook = () => {
+    if (!selectedVehicle) return;
     setFeedback(null);
     setPendingShare(null);
-    setActionProgress('Preparando fotos limpas...');
-
-    try {
-      const hydrated = await ensureHydratedVehicle(selectedVehicle);
-      const adCopy = generateVehicleAdCopy(hydrated, profile, {
-        channel: 'marketplace',
-        includeFinancingHook: true,
-        includeCardDownPayment: true,
-        includeZeroDownOption: false,
-        includeVehicleLink: false,
-      });
-
-      const files = await buildCleanMarketplacePhotoFiles({
-        vehicle: hydrated,
-        maxPhotos: 10,
-      });
-
-      if (files.length === 0) {
-        setFeedback({
-          tone: 'error',
-          message: 'Este veículo não possui fotos carregadas para o Facebook.',
-        });
-        return;
-      }
-
-      await copyTextSafely(adCopy.body);
-
-      if (canUseNativeFileShare(files)) {
-        const res = await shareFilesNatively(files);
-        if (res === 'shared') {
-          onMarkPublished([hydrated.id], 'facebook');
-          setFeedback({
-            tone: 'success',
-            message: `✓ Descrição copiada e ${files.length} fotos enviadas! Cole a descrição no Facebook.`,
-            copyTitle: adCopy.title,
-            extraLinks: [
-              {
-                label: 'Abrir Facebook Marketplace',
-                href: 'https://www.facebook.com/marketplace/create/vehicle',
-              },
-            ],
-          });
-          return;
-        }
-        if (res === 'cancelled') return;
-        setPendingShare({
-          channel: 'facebook',
-          title: `${hydrated.brand} ${hydrated.model} ${hydrated.year}`,
-          files,
-          caption: adCopy.body,
-          copyTitle: adCopy.title,
-          openUrl: 'https://www.facebook.com/marketplace/create/vehicle',
-          openUrlLabel: 'Abrir Facebook Marketplace',
-          vehicleIds: [hydrated.id],
-        });
-        return;
-      }
-
-      // Desktop flow
-      const pickedDir = await tryPickDesktopDirectory();
-      if (pickedDir.cancelled) {
-        setFeedback({
-          tone: 'info',
-          message: 'Download cancelado. A descrição já está copiada.',
-          copyTitle: adCopy.title,
-        });
-        return;
-      }
-
-      const fullPackText = `TÍTULO:\n${adCopy.title}\n\nDESCRIÇÃO:\n${adCopy.body}`;
-      const saved = await saveInstagramFilesToVehicleFolder({
-        files,
-        vehicle: hydrated,
-        format: 'marketplace',
-        caption: fullPackText,
-        captionFileName: 'anuncio-facebook.txt',
-        directoryHandle: pickedDir.handle,
-      });
-      onMarkPublished([hydrated.id], 'facebook');
-      setFeedback({
-        tone: 'success',
-        message:
-          saved.mode === 'directory'
-            ? `✓ Pasta "${saved.folderName}" salva (${saved.fileCount} fotos limpas) e descrição copiada! Abra o Marketplace abaixo.`
-            : `✓ ${saved.fileCount} fotos limpas baixadas e descrição copiada! Abra o Marketplace abaixo e cole.`,
-        copyTitle: adCopy.title,
-        extraLinks: [
-          {
-            label: 'Abrir Facebook Marketplace',
-            href: 'https://www.facebook.com/marketplace/create/vehicle',
-          },
-          {
-            label: 'Meta Business Suite',
-            href: 'https://business.facebook.com/latest/composer',
-          },
-        ],
-      });
-    } catch {
-      setFeedback({
-        tone: 'error',
-        message: 'Não foi possível preparar as fotos do Facebook agora. Tente novamente.',
-      });
-    } finally {
-      setBusyAction(null);
-      setActionProgress(null);
-    }
+    setShowFacebookAssist(true);
+    void ensureHydratedVehicle(selectedVehicle);
+    setTimeout(() => {
+      fbAssistRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
   };
 
   // ============================================================================
@@ -1345,32 +1246,30 @@ export function QuickPublishHub({
               </div>
             </div>
 
-            {/* 3. FACEBOOK MARKETPLACE & FEED */}
+            {/* 3. FACEBOOK MARKETPLACE & 21 GRUPOS (ZERO DOWNLOAD) */}
             <button
               type="button"
               disabled={Boolean(busyAction)}
               onClick={handleQuickFacebook}
-              className="w-full min-h-[56px] flex items-center justify-between gap-3 px-4 py-3 text-left bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white rounded-xl transition-colors cursor-pointer"
+              className={`w-full min-h-[56px] flex items-center justify-between gap-3 px-4 py-3 text-left text-white rounded-xl transition-colors cursor-pointer disabled:opacity-60 ${
+                showFacebookAssist
+                  ? 'bg-blue-700 ring-2 ring-blue-400/80'
+                  : 'bg-blue-600 hover:bg-blue-500'
+              }`}
             >
               <div className="flex items-center gap-3 min-w-0">
-                {busyAction === 'facebook' ? (
-                  <Loader2 className="w-5 h-5 animate-spin shrink-0" />
-                ) : (
-                  <Store className="w-5 h-5 shrink-0" />
-                )}
+                <Store className="w-5 h-5 shrink-0" />
                 <div className="min-w-0">
                   <p className="text-sm font-bold leading-tight">
-                    3. Facebook Marketplace e Feed
+                    3. Facebook Marketplace e 21 Grupos (sem baixar fotos)
                   </p>
                   <p className="text-[11px] text-blue-100 truncate mt-0.5">
-                    {busyAction === 'facebook' && actionProgress
-                      ? actionProgress
-                      : 'Separa as fotos limpas + copia a descrição pronta'}
+                    Cole fotos com Ctrl+V, colagem 4-em-1, dados prontos e lista dos seus 21 grupos
                   </p>
                 </div>
               </div>
               <span className="text-xs font-bold shrink-0">
-                {postedFbToday ? 'Postado ✓' : 'Postar ›'}
+                {showFacebookAssist ? 'Aberto ↓' : postedFbToday ? 'Postado ✓' : 'Abrir ›'}
               </span>
             </button>
 
@@ -1504,6 +1403,19 @@ export function QuickPublishHub({
           </div>
         </div>
       </div>
+
+      {/* Zero-Download Facebook Marketplace & 21 Groups Assistant */}
+      {showFacebookAssist && (
+        <div ref={fbAssistRef}>
+          <FacebookAssistPanel
+            vehicle={selectedVehicle}
+            profile={profile}
+            onMarkFacebookPublished={(vehicleId) => onMarkPublished([vehicleId], 'facebook')}
+            onEnsureVehiclePhotos={onEnsureVehiclePhotos}
+            onClose={() => setShowFacebookAssist(false)}
+          />
+        </div>
+      )}
 
       {/* Fast Visual Queue Strip (Jump to any vehicle in 1 tap) */}
       <div className="bg-[#121215] border border-zinc-800 rounded-xl p-4 sm:p-5 space-y-3">
