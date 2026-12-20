@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CarFront } from 'lucide-react';
 
 interface VehicleImageProps {
@@ -21,6 +21,10 @@ export function VehicleImage({
   fit = 'cover',
 }: VehicleImageProps) {
   const [failedSrcs, setFailedSrcs] = useState<Record<string, true>>({});
+
+  useEffect(() => {
+    setFailedSrcs({});
+  }, [src]);
 
   const candidates: string[] = [];
   const rawList = [src, ...(fallbackSrcs ?? [])];

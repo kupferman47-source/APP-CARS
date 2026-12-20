@@ -57,6 +57,8 @@ export interface Vehicle {
   tradeInMaxValue?: number;
   hasCloudGallery?: boolean;
   cloudGalleryLoaded?: boolean;
+  /** Number of gallery photos confirmed written in /vehicles/{id}/photos */
+  cloudPhotoCount?: number;
   /** Cloud image quality schema version (5 = tiered WebP: 960px cover, 5 primary 1200px HD + photos 6-10 920px eco) */
   cloudPhotoQuality?: number;
   coverSlotId?: string;

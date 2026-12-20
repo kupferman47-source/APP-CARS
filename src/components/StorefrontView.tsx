@@ -1,5 +1,17 @@
-import { useMemo, useState } from 'react';
-import { ArrowRight, Banknote, Check, Link2, Search, Share2, SlidersHorizontal, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import {
+  ArrowRight,
+  Banknote,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Link2,
+  Loader2,
+  Search,
+  Share2,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
 import type { AppSection, BodyType, BrokerProfile, BuyerLead, Vehicle } from '../types';
 import { HERO_IMAGE_PATH } from '../data/initialData';
 import {
@@ -21,6 +33,7 @@ interface StorefrontViewProps {
   vehicles: Vehicle[];
   profile: BrokerProfile;
   onSelectVehicle: (vehicle: Vehicle) => void;
+  onEnsureVehiclePhotos?: (vehicleId: string) => void | Promise<unknown>;
   onCreateLead: (lead: Omit<BuyerLead, 'id' | 'createdAt' | 'stage'>) => void;
   onNavigate: (section: AppSection) => void;
 }
@@ -47,6 +60,7 @@ export function StorefrontView({
   vehicles,
   profile,
   onSelectVehicle,
+  onEnsureVehiclePhotos,
   onCreateLead,
   onNavigate,
 }: StorefrontViewProps) {
@@ -56,6 +70,9 @@ export function StorefrontView({
   const [customMaxPrice, setCustomMaxPrice] = useState<string>('');
   const [sortBy, setSortBy] = useState<SortOption>('recentes');
   const [copiedVehicleId, setCopiedVehicleId] = useState<string | null>(null);
+  const [cardPhotoIndex, setCardPhotoIndex] = useState<Record<string, number>>({});
+  const [loadingPhotoCardId, setLoadingPhotoCardId] = useState<string | null>(null);
+  const autoHydratedCoverIdsRef = useRef<Set<string>>(new Set());
 
   const activeMaxPrice = useMemo(() => {
     if (!maxPricePreset) return null;
@@ -79,10 +96,60 @@ export function StorefrontView({
     }
   };
 
+  const handleCycleCardPhoto = async (
+    e: MouseEvent<HTMLButtonElement>,
+    vehicle: Vehicle,
+    direction: 1 | -1
+  ) => {
+    e.stopPropagation();
+    const currentPhotos =
+      Array.isArray(vehicle.photos) && vehicle.photos.length > 0
+        ? vehicle.photos
+        : vehicle.imageUrl
+          ? [{ slotId: 'cover', label: 'Foto principal', dataUrl: vehicle.imageUrl }]
+          : [];
+
+    if (currentPhotos.length > 1) {
+      const currentIdx = cardPhotoIndex[vehicle.id] ?? 0;
+      const nextIdx = (currentIdx + direction + currentPhotos.length) % currentPhotos.length;
+      setCardPhotoIndex((prev) => ({ ...prev, [vehicle.id]: nextIdx }));
+      return;
+    }
+
+    if (!onEnsureVehiclePhotos || loadingPhotoCardId === vehicle.id) return;
+    setLoadingPhotoCardId(vehicle.id);
+    try {
+      const hydrated = (await onEnsureVehiclePhotos(vehicle.id)) as Vehicle | null | undefined;
+      const loadedCount = hydrated?.photos?.length ?? 0;
+      if (loadedCount > 1) {
+        const nextIdx = direction === 1 ? 1 : loadedCount - 1;
+        setCardPhotoIndex((prev) => ({ ...prev, [vehicle.id]: nextIdx }));
+      }
+    } finally {
+      setLoadingPhotoCardId((cur) => (cur === vehicle.id ? null : cur));
+    }
+  };
+
   const publishedVehicles = useMemo(
     () => vehicles.filter((v) => v.status === 'published'),
     [vehicles]
   );
+
+  // If any published vehicle is missing its cover imageUrl on the storefront, try hydrating its cloud photos automatically
+  useEffect(() => {
+    if (!onEnsureVehiclePhotos) return;
+    const missingCover = publishedVehicles.filter(
+      (v) =>
+        !v.imageUrl &&
+        !(v.photos && v.photos.length > 0) &&
+        !autoHydratedCoverIdsRef.current.has(v.id)
+    );
+    if (missingCover.length === 0) return;
+    missingCover.slice(0, 6).forEach((v) => {
+      autoHydratedCoverIdsRef.current.add(v.id);
+      void onEnsureVehiclePhotos(v.id);
+    });
+  }, [publishedVehicles, onEnsureVehiclePhotos]);
 
   const filteredVehicles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -374,7 +441,19 @@ export function StorefrontView({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 lg:gap-6">
             {filteredVehicles.map((vehicle) => {
               const listingPrice = calculateListingPrice(vehicle);
-              const hasMorePhotos = (vehicle.photos?.length ?? 0) > 1 || Boolean(vehicle.hasCloudGallery);
+              const loadedPhotos =
+                Array.isArray(vehicle.photos) && vehicle.photos.length > 0
+                  ? vehicle.photos
+                  : vehicle.imageUrl
+                    ? [{ slotId: 'cover', label: 'Foto principal', dataUrl: vehicle.imageUrl }]
+                    : [];
+              const activeIdx = Math.min(
+                cardPhotoIndex[vehicle.id] ?? 0,
+                Math.max(0, loadedPhotos.length - 1)
+              );
+              const activePhotoSrc = loadedPhotos[activeIdx]?.dataUrl || vehicle.imageUrl;
+              const hasMorePhotos = loadedPhotos.length > 1 || Boolean(vehicle.hasCloudGallery);
+              const isCardLoadingPhoto = loadingPhotoCardId === vehicle.id;
 
               return (
                 <article
@@ -391,24 +470,52 @@ export function StorefrontView({
                   aria-label={`Ver detalhes de ${vehicle.brand} ${vehicle.model} ${vehicle.year}`}
                   className="group bg-[#121215] border border-zinc-800 hover:border-zinc-700 rounded-xl overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_32px_rgba(0,0,0,0.55)] cursor-pointer flex flex-col focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
-                  {/* 16:9 Uncut Image Dominant Area */}
+                  {/* 16:9 Uncut Image Dominant Area + Inline Multi-Photo Arrows */}
                   <div className="relative aspect-video bg-black overflow-hidden">
                     <VehicleImage
-                      src={vehicle.imageUrl}
-                      fallbackSrcs={vehicle.photos?.map((p) => p.dataUrl)}
+                      src={activePhotoSrc}
+                      fallbackSrcs={loadedPhotos.map((p) => p.dataUrl)}
                       alt={`${vehicle.brand} ${vehicle.model} ${vehicle.year}`}
                       title={`${vehicle.brand} ${vehicle.model}`}
                       fit="contain"
                       className="transition-transform duration-300 group-hover:scale-[1.02]"
                     />
                     {hasMorePhotos && (
-                      <div className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/80 to-transparent pointer-events-none flex items-end justify-end px-2.5 pb-1.5">
-                        <span className="font-mono tabular-nums text-[11px] font-medium text-zinc-200">
-                          {(vehicle.photos?.length ?? 0) > 1
-                            ? `${vehicle.photos?.length} fotos`
-                            : 'Ver mais fotos'}
-                        </span>
-                      </div>
+                      <>
+                        <button
+                          type="button"
+                          onClick={(e) => handleCycleCardPhoto(e, vehicle, -1)}
+                          disabled={isCardLoadingPhoto}
+                          aria-label="Foto anterior"
+                          className="absolute left-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/75 hover:bg-black border border-white/15 text-white flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          {isCardLoadingPhoto ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <ChevronLeft className="w-4 h-4" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => handleCycleCardPhoto(e, vehicle, 1)}
+                          disabled={isCardLoadingPhoto}
+                          aria-label="Próxima foto"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/75 hover:bg-black border border-white/15 text-white flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          {isCardLoadingPhoto ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <ChevronRight className="w-4 h-4" />
+                          )}
+                        </button>
+                        <div className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/80 to-transparent pointer-events-none flex items-end justify-end px-2.5 pb-1.5 z-10">
+                          <span className="font-mono tabular-nums text-[11px] font-medium text-zinc-200">
+                            {loadedPhotos.length > 1
+                              ? `${activeIdx + 1}/${loadedPhotos.length} fotos`
+                              : 'Mais fotos ›'}
+                          </span>
+                        </div>
+                      </>
                     )}
                   </div>
 

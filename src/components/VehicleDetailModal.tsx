@@ -378,6 +378,7 @@ export function VehicleDetailModal({
               >
                 <VehicleImage
                   src={currentPhoto.dataUrl}
+                  fallbackSrcs={galleryPhotos.map((p) => p.dataUrl)}
                   alt={`${fullTitle} — ${currentPhoto.label}`}
                   title={`${vehicle.brand} ${vehicle.model}`}
                   fit="contain"
@@ -399,6 +400,21 @@ export function VehicleDetailModal({
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />
                     <span>Carregando mais fotos...</span>
                   </div>
+                )}
+                {!isLoadingGallery && !hasMultiplePhotos && vehicle.hasCloudGallery && onEnsureVehiclePhotos && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsLoadingGallery(true);
+                      Promise.resolve(onEnsureVehiclePhotos(vehicle.id)).finally(() => {
+                        setIsLoadingGallery(false);
+                      });
+                    }}
+                    className="absolute bottom-2.5 left-2.5 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-600/90 hover:bg-blue-500 text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                  >
+                    Carregar mais fotos
+                  </button>
                 )}
                 {hasMultiplePhotos && (
                   <>
@@ -455,6 +471,7 @@ export function VehicleDetailModal({
                       <img
                         src={photo.dataUrl}
                         alt={photo.label}
+                        referrerPolicy="no-referrer"
                         className="w-full h-full object-contain"
                       />
                     </button>

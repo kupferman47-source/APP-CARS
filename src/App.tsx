@@ -266,7 +266,7 @@ function isExclusiveCatalogRoute(): boolean {
 export default function App() {
   const [exclusiveCatalogMode] = useState<boolean>(() => isExclusiveCatalogRoute());
   const [activeSection, setActiveSection] = useState<AppSection>('vitrine');
-  const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
 
   const [profile, setProfile] = useState<BrokerProfile>(
     () => normalizeBrandProfile(loadFromStorage(STORAGE_KEYS.profile, INITIAL_BROKER_PROFILE)).profile
@@ -291,6 +291,9 @@ export default function App() {
 
   const vehiclesRef = useRef<Vehicle[]>(vehicles);
   vehiclesRef.current = vehicles;
+  const selectedVehicle = selectedVehicleId
+    ? vehicles.find((v) => v.id === selectedVehicleId) ?? null
+    : null;
   const hasMutatedVehiclesRef = useRef(false);
   const hasHydratedVehiclesRef = useRef(false);
   const cloudVehiclesLoadedRef = useRef(false);
@@ -375,8 +378,17 @@ export default function App() {
       const missingOrIncomplete = merged.filter((v) => {
         const inCloud = cloudMap.get(v.id);
         if (!inCloud) return true;
-        const localHasFullGallery = (v.photos?.length ?? 0) > 1;
-        const cloudMissingFullGallery = !inCloud.hasCloudGallery && (inCloud.photos?.length ?? 0) <= 1;
+        const localPhotoCount = Math.min(10, Array.isArray(v.photos) ? v.photos.length : 0);
+        const localHasFullGallery = localPhotoCount > 1;
+        const confirmedCloudCount =
+          typeof inCloud.cloudPhotoCount === 'number'
+            ? inCloud.cloudPhotoCount
+            : Array.isArray(inCloud.photos)
+              ? inCloud.photos.length
+              : 0;
+        const cloudMissingFullGallery =
+          (!inCloud.hasCloudGallery && (inCloud.photos?.length ?? 0) <= 1) ||
+          (localHasFullGallery && confirmedCloudCount < localPhotoCount);
         const cloudNeedsQualityUpgrade =
           (inCloud.cloudPhotoQuality ?? 1) < CLOUD_PHOTO_QUALITY_VERSION &&
           hasUpgradableLocalPhotos(v);
@@ -492,7 +504,9 @@ export default function App() {
   const handleEnsureVehiclePhotos = (vehicleId: string): Promise<Vehicle | null> => {
     const current = vehiclesRef.current.find((v) => v.id === vehicleId);
     if (!current) return Promise.resolve(null);
-    if (current.cloudGalleryLoaded) return Promise.resolve(current);
+    if (current.cloudGalleryLoaded && (current.photos?.length ?? 0) > 1) {
+      return Promise.resolve(current);
+    }
     if ((current.photos?.length ?? 0) > 1) return Promise.resolve(current);
 
     const inFlight = loadingGalleriesRef.current.get(vehicleId);
@@ -508,22 +522,24 @@ export default function App() {
             }
           : undefined;
         const cloudPhotos = await loadVehicleGalleryFromCloud(vehicleId, coverFallback);
-        if (!cloudPhotos || cloudPhotos.length === 0) {
-          return vehiclesRef.current.find((v) => v.id === vehicleId) ?? current;
-        }
         const latest = vehiclesRef.current.find((v) => v.id === vehicleId) ?? current;
+        if (!cloudPhotos || cloudPhotos.length === 0) {
+          // Do NOT poison cloudGalleryLoaded=true when cloud read failed or returned empty
+          return latest;
+        }
+        // Never overwrite a richer local gallery with fewer cloud photos
+        if ((latest.photos?.length ?? 0) > cloudPhotos.length) {
+          return latest;
+        }
         const hydratedVehicle: Vehicle = {
           ...latest,
           photos: cloudPhotos,
           imageUrl: cloudPhotos[0]?.dataUrl || latest.imageUrl || '',
-          hasCloudGallery: cloudPhotos.length > 1,
-          cloudGalleryLoaded: true,
+          hasCloudGallery: cloudPhotos.length > 1 || Boolean(latest.hasCloudGallery),
+          cloudGalleryLoaded: cloudPhotos.length > 1,
         };
         setVehicles((prev) =>
           prev.map((v) => (v.id === vehicleId ? hydratedVehicle : v))
-        );
-        setSelectedVehicle((prev) =>
-          prev && prev.id === vehicleId ? hydratedVehicle : prev
         );
         return hydratedVehicle;
       } finally {
@@ -548,7 +564,7 @@ export default function App() {
       const found = vehicles.find((v) => v.id === sharedId && v.status === 'published');
       if (found) {
         openedSharedVehicleRef.current = true;
-        setSelectedVehicle(found);
+        setSelectedVehicleId(found.id);
         void handleEnsureVehiclePhotos(found.id);
       }
     } catch {
@@ -561,7 +577,7 @@ export default function App() {
   };
 
   const handleSelectVehicle = (vehicle: Vehicle | null) => {
-    setSelectedVehicle(vehicle);
+    setSelectedVehicleId(vehicle ? vehicle.id : null);
     if (vehicle) {
       void handleEnsureVehiclePhotos(vehicle.id);
     }
@@ -598,15 +614,6 @@ export default function App() {
             }
           : v
       )
-    );
-    setSelectedVehicle((prev) =>
-      prev && prev.id === vehicleId
-        ? {
-            ...prev,
-            catalogPhotoSlotIds: cleanSlotIds,
-            catalogPhotosLocked: locked,
-          }
-        : prev
     );
     const existingForCatalog = vehiclesRef.current.find((v) => v.id === vehicleId);
     const updatedForCatalog = existingForCatalog
@@ -763,7 +770,7 @@ export default function App() {
   const handleDeleteVehicle = (id: string) => {
     hasMutatedVehiclesRef.current = true;
     setVehicles((prev) => prev.filter((v) => v.id !== id));
-    setSelectedVehicle((prev) => (prev && prev.id === id ? null : prev));
+    setSelectedVehicleId((prev) => (prev === id ? null : prev));
     void deleteVehicleFromCloud(id);
   };
 
@@ -821,7 +828,6 @@ export default function App() {
       };
       void updateVehicleMetadataInCloud(id, metadataPatch, updatedVehicle);
     }
-    setSelectedVehicle((prev) => (prev && prev.id === id ? applyPatch(prev) : prev));
   };
 
   const handleUpdateVehiclePhotos = (id: string, photos: VehiclePhoto[]) => {
@@ -844,9 +850,6 @@ export default function App() {
       if (target) void saveSingleVehicleToCloud(target).catch(() => {});
       return updated;
     });
-    setSelectedVehicle((prev) =>
-      prev && prev.id === id ? { ...prev, photos, imageUrl: nextImageUrl } : prev
-    );
     if (updatedTarget) {
       autoCurateCatalogPhotosForVehicle(updatedTarget);
     }
@@ -987,6 +990,7 @@ export default function App() {
             vehicles={vehicles}
             profile={profile}
             onSelectVehicle={handleSelectVehicle}
+            onEnsureVehiclePhotos={handleEnsureVehiclePhotos}
             onCreateLead={handleCreateLead}
             onNavigate={handleNavigate}
           />

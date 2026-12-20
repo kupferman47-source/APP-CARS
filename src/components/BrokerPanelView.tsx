@@ -107,6 +107,15 @@ import {
   triggerBlobDownload,
 } from '../utils/instagramPost';
 import { CatalogPdfPreviewModal } from './CatalogPdfPreviewModal';
+import { QuickPublishHub } from './QuickPublishHub';
+import {
+  getPublishedTodayLabels,
+  loadPublishLog,
+  markVehiclesPublished,
+  toggleVehicleChannelPublishedToday,
+  type PublishLogMap,
+  type SocialPublishChannel,
+} from '../utils/publishTracker';
 
 interface BrokerPanelViewProps {
   vehicles: Vehicle[];
@@ -219,6 +228,8 @@ export function BrokerPanelView({
   const [activeTab, setActiveTab] = useState<BrokerTab>('estoque');
   const [adStudioVehicleId, setAdStudioVehicleId] = useState<string | null>(null);
   const [adStudioChannel, setAdStudioChannel] = useState<AdChannel>('instagram');
+  const [adStudioMode, setAdStudioMode] = useState<'quick' | 'advanced'>('quick');
+  const [publishLog, setPublishLog] = useState<PublishLogMap>(() => loadPublishLog());
   const [inventoryFilter, setInventoryFilter] = useState<'all' | VehicleStatus>('all');
   const [vehicleTypeFilter, setVehicleTypeFilter] = useState<'all' | 'cars' | 'motos'>('all');
   const [inventorySearch, setInventorySearch] = useState('');
@@ -294,6 +305,7 @@ export function BrokerPanelView({
   const [loadingGalleryVehicleId, setLoadingGalleryVehicleId] = useState<string | null>(null);
   const [sharingStatusVehicleId, setSharingStatusVehicleId] = useState<string | null>(null);
   const [statusShareModal, setStatusShareModal] = useState<{
+    vehicleId: string;
     title: string;
     file: File;
     dataUrl: string;
@@ -962,10 +974,23 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
     }
   };
 
-  const openAdGeneratorFor = (vehicleId: string, channel: AdChannel = 'marketplace') => {
+  const handleMarkPublished = (vehicleIds: string[], channel: SocialPublishChannel) => {
+    setPublishLog((prev) => markVehiclesPublished(prev, vehicleIds, channel));
+  };
+
+  const handleTogglePublished = (vehicleId: string, channel: SocialPublishChannel) => {
+    setPublishLog((prev) => toggleVehicleChannelPublishedToday(prev, vehicleId, channel));
+  };
+
+  const openAdGeneratorFor = (
+    vehicleId: string,
+    channel: AdChannel = 'instagram',
+    mode: 'quick' | 'advanced' = 'quick'
+  ) => {
     void onEnsureVehiclePhotos?.(vehicleId);
     setAdStudioVehicleId(vehicleId);
     setAdStudioChannel(channel);
+    setAdStudioMode(mode);
     setActiveTab('anuncios');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -1409,6 +1434,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
         const result = await shareStatusImageNatively(cached.file);
         if (result === 'shared') {
           readyStatusFileRef.current = null;
+          handleMarkPublished([effectiveVehicle.id], 'status');
           setImportNotice({
             tone: 'success',
             message: `✓ Arte de ${title} enviada! Escolha WhatsApp → Meu Status para publicar.`,
@@ -1420,6 +1446,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
         }
         // Browser expired the gesture while rendering canvas: show instant modal with 0ms synchronous Share button!
         setStatusShareModal({
+          vehicleId: effectiveVehicle.id,
           title,
           file: cached.file,
           dataUrl: cached.dataUrl,
@@ -1431,6 +1458,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
       // Browser does not support Web Share API with files (e.g., desktop Chrome/Firefox or embedded webview)
       setStatusShareModal({
+        vehicleId: effectiveVehicle.id,
         title,
         file: cached.file,
         dataUrl: cached.dataUrl,
@@ -2399,6 +2427,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
           <button
             type="button"
             onClick={() => {
+              setAdStudioMode('quick');
               setAdStudioChannel('instagram');
               setActiveTab('anuncios');
               window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2406,7 +2435,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
             className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-gradient-to-r from-pink-600 via-rose-600 to-amber-500 hover:from-pink-700 hover:via-rose-700 hover:to-amber-600 rounded-lg transition-all whitespace-nowrap cursor-pointer shadow-xs"
           >
             <Instagram className="w-4 h-4 shrink-0" />
-            Postar no Instagram
+            Postar nas Redes
           </button>
           <label
             className={`min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap shadow-xs ${
@@ -2739,7 +2768,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
         {(
           [
             { id: 'estoque', label: `Estoque e Comissões (${vehicles.length})` },
-            { id: 'anuncios', label: 'Instagram e Anúncios' },
+            { id: 'anuncios', label: 'Postar nas Redes' },
             { id: 'contatos', label: `Captador de Contatos (${uniqueContactsCount})` },
             { id: 'leads', label: `Leads e Financiamentos (${leads.length})` },
             { id: 'captacao', label: `Captação de Particulares (${prospects.length})` },
@@ -3670,6 +3699,11 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
                     {/* Bottom Card Actions: Clear Primary Posting + Quick Share/Edit/Delete */}
                     <div className="pt-3 border-t border-zinc-800/70 space-y-2.5">
+                      {getPublishedTodayLabels(publishLog[v.id]).length > 0 && (
+                        <p className="text-[11px] font-medium text-emerald-400">
+                          Postado hoje: {getPublishedTodayLabels(publishLog[v.id]).join(' · ')}
+                        </p>
+                      )}
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         <button
                           type="button"
@@ -3693,11 +3727,12 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
 
                         <button
                           type="button"
-                          onClick={() => openAdGeneratorFor(v.id, 'instagram')}
+                          onClick={() => openAdGeneratorFor(v.id, 'instagram', 'quick')}
+                          title="Abrir tela rápida para postar este veículo no WhatsApp Status, Instagram e Facebook"
                           className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-gradient-to-r from-pink-600 via-rose-600 to-amber-500 hover:from-pink-700 hover:via-rose-700 hover:to-amber-600 rounded-xl shadow-xs transition-all cursor-pointer"
                         >
                           <Instagram className="w-4 h-4 shrink-0" />
-                          Instagram
+                          Postar Redes
                         </button>
 
                         <button
@@ -3871,18 +3906,66 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
         </div>
       )}
 
-      {/* TAB 2: MULTI-CHANNEL AD GENERATOR */}
+      {/* TAB 2: QUICK PUBLISH HUB & ADVANCED AD STUDIO */}
       {activeTab === 'anuncios' && (
-        <BrokerAdStudio
-          vehicles={vehicles}
-          profile={profile}
-          initialVehicleId={adStudioVehicleId}
-          initialChannel={adStudioChannel}
-          brokerSessionToken={brokerSessionToken}
-          onEnsureVehiclePhotos={onEnsureVehiclePhotos}
-          onUpdateCatalogPhotos={onUpdateCatalogPhotos}
-          onBackToInventory={() => setActiveTab('estoque')}
-        />
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex items-center p-1 bg-zinc-900 border border-zinc-800 rounded-xl">
+              <button
+                type="button"
+                onClick={() => setAdStudioMode('quick')}
+                className={`min-h-[38px] px-4 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                  adStudioMode === 'quick'
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                Modo Fácil (1 toque)
+              </button>
+              <button
+                type="button"
+                onClick={() => setAdStudioMode('advanced')}
+                className={`min-h-[38px] px-4 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                  adStudioMode === 'advanced'
+                    ? 'bg-zinc-700 text-white'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                Editor Completo (Texto / PDF)
+              </button>
+            </div>
+          </div>
+
+          {adStudioMode === 'quick' ? (
+            <QuickPublishHub
+              vehicles={vehicles}
+              profile={profile}
+              publishLog={publishLog}
+              initialVehicleId={adStudioVehicleId}
+              brokerSessionToken={brokerSessionToken}
+              onMarkPublished={handleMarkPublished}
+              onTogglePublished={handleTogglePublished}
+              onEnsureVehiclePhotos={onEnsureVehiclePhotos}
+              onOpenAdvancedStudio={(vehicleId, ch) => {
+                setAdStudioVehicleId(vehicleId);
+                if (ch) setAdStudioChannel(ch);
+                setAdStudioMode('advanced');
+              }}
+              onBackToInventory={() => setActiveTab('estoque')}
+            />
+          ) : (
+            <BrokerAdStudio
+              vehicles={vehicles}
+              profile={profile}
+              initialVehicleId={adStudioVehicleId}
+              initialChannel={adStudioChannel}
+              brokerSessionToken={brokerSessionToken}
+              onEnsureVehiclePhotos={onEnsureVehiclePhotos}
+              onUpdateCatalogPhotos={onUpdateCatalogPhotos}
+              onBackToInventory={() => setActiveTab('estoque')}
+            />
+          )}
+        </div>
       )}
 
       {/* TAB 3: PRIVATE OWNER PROSPECTION */}
@@ -5713,11 +5796,13 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                   onClick={() => {
                     const file = statusShareModal.file;
                     const title = statusShareModal.title;
+                    const vehicleId = statusShareModal.vehicleId;
                     // Synchronous 0ms call inside tap handler so iOS Safari / Android Chrome open WhatsApp directly
                     void navigator
                       .share({ files: [file] })
                       .then(() => {
                         readyStatusFileRef.current = null;
+                        handleMarkPublished([vehicleId], 'status');
                         setStatusShareModal(null);
                         setImportNotice({
                           tone: 'success',
@@ -5753,6 +5838,7 @@ Entrada: ${formatBRL(lead.downPayment)} | Financiar: ${formatBRL(lead.financedAm
                 type="button"
                 onClick={() => {
                   triggerBlobDownload(statusShareModal.file, statusShareModal.file.name);
+                  handleMarkPublished([statusShareModal.vehicleId], 'status');
                   setStatusShareModal(null);
                   setImportNotice({
                     tone: 'success',

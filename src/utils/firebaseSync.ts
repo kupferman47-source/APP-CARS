@@ -376,6 +376,7 @@ async function prepareVehicleAndGalleryDocs(vehicle: Vehicle): Promise<{
         coverLabel: firstLabel,
         photos: rawPhotos,
         hasCloudGallery: false,
+        cloudPhotoCount: rawPhotos.length,
         cloudPhotoQuality: CLOUD_PHOTO_QUALITY_VERSION,
       },
       photoDocs: [],
@@ -477,6 +478,7 @@ async function prepareVehicleAndGalleryDocs(vehicle: Vehicle): Promise<{
     // opening any vehicle hydrates p_00..p_04 (good HD) + p_05..p_09 (eco clean).
     photos: [],
     hasCloudGallery: photoDocs.length > 0,
+    cloudPhotoCount: photoDocs.length,
     cloudPhotoQuality: CLOUD_PHOTO_QUALITY_VERSION,
   };
 
@@ -491,6 +493,16 @@ function isVehicleSummaryAlreadySynced(localV: Vehicle, cloudV: Vehicle | undefi
   );
   const expectsCloudGallery = localPhotoCount > 1;
   if (expectsCloudGallery && !cloudV.hasCloudGallery && (cloudV.photos?.length ?? 0) <= 1) {
+    return false;
+  }
+  // If local device has more photos than what was confirmed in cloud subcollection, re-sync this vehicle
+  const confirmedCloudCount =
+    typeof cloudV.cloudPhotoCount === 'number'
+      ? cloudV.cloudPhotoCount
+      : Array.isArray(cloudV.photos)
+        ? cloudV.photos.length
+        : 0;
+  if (expectsCloudGallery && confirmedCloudCount < localPhotoCount) {
     return false;
   }
   // Automatically upgrade legacy low-res v1 cloud photos when this device has sharp originals
@@ -550,66 +562,87 @@ export async function loadCloudVehicles(): Promise<Vehicle[] | null> {
   return null;
 }
 
+function parsePhotoDocOrder(docId: string, orderVal: unknown): number {
+  if (typeof orderVal === 'number' && Number.isFinite(orderVal)) return orderVal;
+  const match = docId.match(/(\d+)/);
+  return match ? Number(match[1]) : 99;
+}
+
 export async function loadVehicleGalleryFromCloud(
   vehicleId: string,
   coverFallback?: VehiclePhoto
 ): Promise<VehiclePhoto[] | null> {
   if (!db || !vehicleId) return null;
-  try {
-    const photosRef = collection(db, 'vehicles', vehicleId, 'photos');
-    const q = query(photosRef, orderBy('order', 'asc'), limit(15));
-    const snap = await getDocs(q);
-    if (snap.empty) return coverFallback?.dataUrl ? [coverFallback] : null;
 
-    const rawEntries: Array<VehiclePhoto & { order: number }> = [];
-    snap.forEach((docSnap) => {
-      const data = docSnap.data() as {
-        slotId?: string;
-        label?: string;
-        dataUrl?: string;
-        order?: number;
-      };
-      if (typeof data.dataUrl === 'string' && data.dataUrl) {
-        rawEntries.push({
-          slotId: data.slotId || docSnap.id,
-          label: data.label || 'Foto do veículo',
-          dataUrl: data.dataUrl,
-          order: typeof data.order === 'number' ? data.order : 99,
-        });
-      }
-    });
+  const maxAttempts = 2;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const photosRef = collection(db, 'vehicles', vehicleId, 'photos');
+      // Avoid orderBy('order') so legacy/partial docs missing an `order` field are never filtered out by Firestore
+      const q = query(photosRef, limit(15));
+      const snap = await getDocs(q);
+      if (snap.empty) return null;
 
-    if (rawEntries.length === 0) {
-      return coverFallback?.dataUrl ? [coverFallback] : null;
-    }
-
-    const photos: VehiclePhoto[] = [];
-    const firstEntry = rawEntries[0];
-    const hasLegacyCoverDoc = firstEntry.order === 0;
-
-    if (coverFallback?.dataUrl) {
-      if (hasLegacyCoverDoc) {
-        // Legacy v1 doc has p_00 — keep whichever copy (summary vs p_00) is sharper, without duplicating
-        const useSummaryCover = coverFallback.dataUrl.length >= firstEntry.dataUrl.length;
-        photos.push({
-          slotId: useSummaryCover ? coverFallback.slotId : firstEntry.slotId,
-          label: useSummaryCover ? coverFallback.label : firstEntry.label,
-          dataUrl: useSummaryCover ? coverFallback.dataUrl : firstEntry.dataUrl,
-        });
-        for (let i = 1; i < rawEntries.length; i++) {
-          photos.push({
-            slotId: rawEntries[i].slotId,
-            label: rawEntries[i].label,
-            dataUrl: rawEntries[i].dataUrl,
+      const rawEntries: Array<VehiclePhoto & { order: number }> = [];
+      snap.forEach((docSnap) => {
+        const data = docSnap.data() as {
+          slotId?: string;
+          label?: string;
+          dataUrl?: string;
+          order?: number;
+        };
+        if (typeof data.dataUrl === 'string' && data.dataUrl.trim().length > 0) {
+          rawEntries.push({
+            slotId: data.slotId || docSnap.id,
+            label: data.label || 'Foto do veículo',
+            dataUrl: data.dataUrl,
+            order: parsePhotoDocOrder(docSnap.id, data.order),
           });
         }
+      });
+
+      if (rawEntries.length === 0) {
+        return null;
+      }
+
+      rawEntries.sort((a, b) => a.order - b.order);
+
+      const photos: VehiclePhoto[] = [];
+      const firstEntry = rawEntries[0];
+      const hasCoverDoc = firstEntry.order === 0;
+
+      if (coverFallback?.dataUrl) {
+        if (hasCoverDoc) {
+          // Keep whichever cover copy (summary vs p_00) is sharper, without duplicating
+          const useSummaryCover = coverFallback.dataUrl.length >= firstEntry.dataUrl.length;
+          photos.push({
+            slotId: useSummaryCover ? coverFallback.slotId : firstEntry.slotId,
+            label: useSummaryCover ? coverFallback.label : firstEntry.label,
+            dataUrl: useSummaryCover ? coverFallback.dataUrl : firstEntry.dataUrl,
+          });
+          for (let i = 1; i < rawEntries.length; i++) {
+            photos.push({
+              slotId: rawEntries[i].slotId,
+              label: rawEntries[i].label,
+              dataUrl: rawEntries[i].dataUrl,
+            });
+          }
+        } else {
+          // Summary holds cover and subcollection holds p_01..p_09
+          photos.push(coverFallback);
+          const coverSlotLower = (coverFallback.slotId || '').toLowerCase();
+          for (const entry of rawEntries) {
+            if (entry.dataUrl === coverFallback.dataUrl) continue;
+            if (coverSlotLower && entry.slotId.toLowerCase() === coverSlotLower) continue;
+            photos.push({
+              slotId: entry.slotId,
+              label: entry.label,
+              dataUrl: entry.dataUrl,
+            });
+          }
+        }
       } else {
-        // New v2 doc stores crisp 960px cover in summaryDoc.imageUrl and p_01..p_03 in subcollection
-        photos.push(coverFallback);
-        const coverSlotLower = (coverFallback.slotId || '').toLowerCase();
         for (const entry of rawEntries) {
-          if (entry.dataUrl === coverFallback.dataUrl) continue;
-          if (coverSlotLower && entry.slotId.toLowerCase() === coverSlotLower) continue;
           photos.push({
             slotId: entry.slotId,
             label: entry.label,
@@ -617,21 +650,18 @@ export async function loadVehicleGalleryFromCloud(
           });
         }
       }
-    } else {
-      for (const entry of rawEntries) {
-        photos.push({
-          slotId: entry.slotId,
-          label: entry.label,
-          dataUrl: entry.dataUrl,
-        });
-      }
-    }
 
-    return photos.length > 0 ? photos : null;
-  } catch (err) {
-    console.warn(`Failed to load gallery for ${vehicleId}:`, err);
-    return null;
+      return photos.length > 0 ? photos : null;
+    } catch (err) {
+      if (attempt < maxAttempts && !isQuotaExhaustedError(err)) {
+        await new Promise((r) => setTimeout(r, 900));
+        continue;
+      }
+      console.warn(`Failed to load gallery for ${vehicleId}:`, err);
+      return null;
+    }
   }
+  return null;
 }
 
 function isDocumentNotFoundError(error: unknown): boolean {
@@ -677,20 +707,34 @@ export async function saveSingleVehicleToCloud(
   try {
     const { summaryDoc, photoDocs } = await prepareVehicleAndGalleryDocs(vehicle);
     const vRef = doc(db, 'vehicles', vehicle.id);
-    await setDoc(vRef, summaryDoc, { merge: true });
 
+    // 1. Write gallery subcollection FIRST in safe chunks of 4 so no single commit exceeds Firestore payload limits
+    //    and so summaryDoc NEVER claims hasCloudGallery=true before the photos are actually saved!
     if (photoDocs.length > 0) {
-      const batch = writeBatch(db);
-      for (const pDoc of photoDocs) {
-        const pRef = doc(db, 'vehicles', vehicle.id, 'photos', pDoc.id);
-        batch.set(pRef, pDoc.data);
+      const CHUNK_SIZE = 4;
+      for (let offset = 0; offset < photoDocs.length; offset += CHUNK_SIZE) {
+        const chunk = photoDocs.slice(offset, offset + CHUNK_SIZE);
+        const batch = writeBatch(db);
+        for (const pDoc of chunk) {
+          const pRef = doc(db, 'vehicles', vehicle.id, 'photos', pDoc.id);
+          batch.set(pRef, pDoc.data);
+        }
+        await batch.commit();
       }
       // Clean up any leftover photo slots if this vehicle now has fewer photos
-      for (let extra = photoDocs.length; extra < MAX_CLOUD_PHOTOS_PER_VEHICLE; extra++) {
-        batch.delete(doc(db, 'vehicles', vehicle.id, 'photos', `p_${String(extra).padStart(2, '0')}`));
+      if (photoDocs.length < MAX_CLOUD_PHOTOS_PER_VEHICLE) {
+        const delBatch = writeBatch(db);
+        for (let extra = photoDocs.length; extra < MAX_CLOUD_PHOTOS_PER_VEHICLE; extra++) {
+          delBatch.delete(
+            doc(db, 'vehicles', vehicle.id, 'photos', `p_${String(extra).padStart(2, '0')}`)
+          );
+        }
+        await delBatch.commit();
       }
-      await batch.commit();
     }
+
+    // 2. Commit vehicle summary AFTER gallery subcollection succeeds
+    await setDoc(vRef, summaryDoc, { merge: true });
     return {};
   } catch (err) {
     if (isQuotaExhaustedError(err)) {

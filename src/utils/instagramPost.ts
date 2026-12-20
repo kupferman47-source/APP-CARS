@@ -1173,15 +1173,15 @@ export async function buildStatusLateralImageFile(params: {
   return { file, dataUrl, usedPhotoUrl };
 }
 
-export async function buildBatchWhatsAppStatusZip(params: {
+export async function buildBatchWhatsAppStatusFiles(params: {
   vehicles: Vehicle[];
   profile: BrokerProfile;
   onEnsureVehiclePhotos?: (vehicleId: string) => void | Promise<unknown>;
   onProgress?: (done: number, total: number, currentTitle: string) => void;
-}): Promise<{ zipBlob: Blob; zipFileName: string; files: File[]; count: number }> {
+}): Promise<{ files: File[]; vehicleIds: string[]; count: number }> {
   const { vehicles, profile, onEnsureVehiclePhotos, onProgress } = params;
-  const zip = new JSZip();
   const files: File[] = [];
+  const vehicleIds: string[] = [];
   const total = vehicles.length;
 
   for (let i = 0; i < total; i++) {
@@ -1220,7 +1220,7 @@ export async function buildBatchWhatsAppStatusZip(params: {
       const fileName = `${num}-${slug}-status-lateral.jpg`;
       const numberedFile = new File([built.file], fileName, { type: 'image/jpeg' });
       files.push(numberedFile);
-      zip.file(fileName, numberedFile);
+      vehicleIds.push(v.id);
     } catch {
       // Skip unreadable image without aborting the batch
     }
@@ -1231,7 +1231,23 @@ export async function buildBatchWhatsAppStatusZip(params: {
     }
   }
 
-  onProgress?.(total, total, 'Compactando arquivos...');
+  onProgress?.(total, total, 'Pronto!');
+  return { files, vehicleIds, count: files.length };
+}
+
+export async function buildBatchWhatsAppStatusZip(params: {
+  vehicles: Vehicle[];
+  profile: BrokerProfile;
+  onEnsureVehiclePhotos?: (vehicleId: string) => void | Promise<unknown>;
+  onProgress?: (done: number, total: number, currentTitle: string) => void;
+}): Promise<{ zipBlob: Blob; zipFileName: string; files: File[]; count: number }> {
+  const { onProgress } = params;
+  const { files } = await buildBatchWhatsAppStatusFiles(params);
+  const zip = new JSZip();
+  for (const file of files) {
+    zip.file(file.name, file);
+  }
+  onProgress?.(params.vehicles.length, params.vehicles.length, 'Compactando arquivos...');
   const zipBlob = await zip.generateAsync({ type: 'blob' });
   const zipFileName = `status-whatsapp-lateral-${files.length}-veiculos.zip`;
   return { zipBlob, zipFileName, files, count: files.length };
@@ -1532,14 +1548,14 @@ function getErrorName(err: unknown): string {
  * `navigator.share()` so iOS Safari and Android Chrome keep the user gesture alive
  * and display WhatsApp (Status / Chat) in the native share sheet.
  */
-export async function shareStatusImageNatively(
-  file: File
+export async function shareFilesNatively(
+  files: File[]
 ): Promise<'shared' | 'cancelled' | 'needs_tap' | 'unsupported'> {
-  if (!canUseNativeFileShare([file])) {
+  if (files.length === 0 || !canUseNativeFileShare(files)) {
     return 'unsupported';
   }
   try {
-    await navigator.share({ files: [file] });
+    await navigator.share({ files });
     return 'shared';
   } catch (err) {
     const name = getErrorName(err);
@@ -1547,6 +1563,12 @@ export async function shareStatusImageNatively(
     if (name === 'NotAllowedError' || name === 'InvalidStateError') return 'needs_tap';
     return 'unsupported';
   }
+}
+
+export async function shareStatusImageNatively(
+  file: File
+): Promise<'shared' | 'cancelled' | 'needs_tap' | 'unsupported'> {
+  return shareFilesNatively([file]);
 }
 
 export async function shareOrDownloadInstagramFiles(params: {
